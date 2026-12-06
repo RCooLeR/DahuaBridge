@@ -7,7 +7,8 @@ management.
 ## Data Flow
 
 1. Home Assistant provides entities and attributes created by the integration.
-2. `src/domain/devices.ts` reads entity attributes and bridge feature metadata.
+2. `src/domain/devices/` reads entity attributes and bridge feature metadata (`index.ts`
+   is its public surface).
 3. `src/domain/model.ts` builds the panel view model and rewrites bridge URLs
    with `browser_bridge_url` when configured.
 4. `src/cards/<tag>/` holds one folder per card (panel, tile) and `src/components/` the
@@ -62,7 +63,10 @@ results are held in separate state slots so one list cannot replace the other.
 
 ## Module Map
 
-- `src/cards/dahuabridge-surveillance-panel/dahuabridge-surveillance-panel.ts`: panel coordination, selection, bridge request dispatch
+- `src/cards/dahuabridge-surveillance-panel/dahuabridge-surveillance-panel.ts`: panel element (config, lifecycle, render); it
+  extends a chain of `panel-*.ts` layers, one concern each: `panel-base` (reactive state, controllers),
+  `panel-archive-lists`, `panel-selection`, `panel-playback`, `panel-recordings`, `panel-controls`,
+  `panel-camera-view`, `panel-view`; `.model.ts` holds its pure helpers and `.styles.ts` its styles
 - `src/cards/dahuabridge-surveillance-panel/archive/surveillance-panel-archive.ts`: SMD/IVS, chunk, and MP4 list rendering
 - `src/cards/dahuabridge-surveillance-panel/archive/surveillance-panel-smd-ivs-model.ts`: SMD/IVS archive list source model
 - `src/cards/dahuabridge-surveillance-panel/archive/surveillance-panel-chunks-model.ts`: recording chunk archive list source model
@@ -77,7 +81,8 @@ results are held in separate state slots so one list cannot replace the other.
 - `src/components/surveillance-remote-stream.ts`: browser media attach lifecycle
 - `src/cards/dahuabridge-surveillance-tile/dahuabridge-surveillance-tile.ts`: compact single-device card
 - `src/domain/archive.ts`: archive capability and row models
-- `src/domain/devices.ts`: Home Assistant entity to device capability mapping
+- `src/domain/devices/`: Home Assistant entity to device capability mapping (topology, device builders,
+  registry devices, entity attributes and identity, value helpers)
 - `src/domain/model.ts`: panel/tile view models
 - `src/ha/bridge-archive.ts`: archive list, MP4 export, and MP4 list requests
 
