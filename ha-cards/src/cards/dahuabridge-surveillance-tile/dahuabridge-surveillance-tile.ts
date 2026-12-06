@@ -1,9 +1,9 @@
 import { css, html, LitElement, nothing, type TemplateResult } from "lit";
 import { z } from "zod";
 
-import { registerCustomCard } from "../register-card";
+import { registerCustomCard } from "../../register-card";
 
-import { SurveillancePanelActions } from "./surveillance-panel-actions";
+import { SurveillancePanelActions } from "../../components/surveillance-panel-actions";
 import {
   cameraImageSrc,
   defaultOverviewStreamProfileKey,
@@ -12,8 +12,8 @@ import {
   resolveConfiguredOverviewStreamViewportSource,
   resolveOverviewCameraViewportSource,
   syncViewportAudioState,
-} from "./surveillance-panel-media";
-import { renderIconButton } from "./surveillance-panel-primitives";
+} from "../../components/surveillance-panel-media";
+import { renderIconButton } from "../../components/surveillance-panel-primitives";
 import {
   buildPanelModel,
   displayCameraLabel,
@@ -21,45 +21,45 @@ import {
   supportsAuxTarget,
   type CameraViewModel,
   type VtoViewModel,
-} from "../domain/model";
+} from "../../domain/model";
 import {
   browserBridgeUrlSchema,
   parseCardConfigSchema,
   vtoCardConfigSchema,
   type SurveillancePanelCardConfig,
-} from "../types/card-config";
+} from "../../types/card-config";
 import type {
   HomeAssistant,
   LovelaceCard,
   LovelaceCardConfig,
-} from "../types/home-assistant";
-import { postBridgeRequest } from "../ha/actions";
+} from "../../types/home-assistant";
+import { postBridgeRequest } from "../../ha/actions";
 import {
   buildNvrEventSummaryUrl,
   fetchNvrEventSummary,
-} from "../ha/bridge-event-summary";
+} from "../../ha/bridge-event-summary";
 import {
   BridgeIntercomSessionController,
   type BridgeIntercomSnapshot,
   resolveIntercomOfferUrl,
-} from "../ha/bridge-intercom";
+} from "../../ha/bridge-intercom";
 import {
   localizeIntercomError,
   localizeIntercomStatus,
-} from "./surveillance-panel-intercom-status";
+} from "../../components/surveillance-panel-intercom-status";
 import {
   summarizePanelTodayEvents,
   type NvrEventSummaryModel,
   type PanelTodayEventSummaryModel,
-} from "../domain/event-summary";
+} from "../../domain/event-summary";
 import {
   syncRemoteStreamStyles,
-} from "./surveillance-panel-media";
-import { surveillancePanelBaseStyles, surveillancePanelOverviewStyles } from "./surveillance-panel-styles";
-import { renderCameraEventCountBadges } from "./surveillance-panel-event-badges";
-import { openExternalUrl } from "../utils/browser";
-import { logCardInfo, redactUrlForLog } from "../utils/logging";
-import { createLocalizer, resolvePanelLanguage, type Localizer } from "../localization";
+} from "../../components/surveillance-panel-media";
+import { surveillancePanelBaseStyles, surveillancePanelOverviewStyles } from "../../styles/surveillance-panel-styles";
+import { renderCameraEventCountBadges } from "../../components/surveillance-panel-event-badges";
+import { openExternalUrl } from "../../utils/browser";
+import { logCardInfo, redactUrlForLog } from "../../utils/logging";
+import { createLocalizer, resolvePanelLanguage, type Localizer } from "../../localization";
 
 const configSchema = z.object({
   type: z.literal("custom:dahuabridge-surveillance-tile"),

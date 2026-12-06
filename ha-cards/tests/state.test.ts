@@ -5,7 +5,7 @@ import {
   buildTimelineEventFilterOptions,
   defaultTimelineEventFilters,
   filterTimelineEvents,
-} from "../src/cards/surveillance-panel-state";
+} from "../src/cards/dahuabridge-surveillance-panel/surveillance-panel-state";
 
 const BASE_EVENT: TimelineEvent = {
   id: "event-1",

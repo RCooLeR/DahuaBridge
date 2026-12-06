@@ -1,10 +1,10 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 
-import type { VtoLockViewModel, VtoViewModel } from "../domain/model";
-import { createLocalizer, pluralUnit, type Localizer } from "../localization";
-import { formatDuration } from "../utils/format";
-import { renderControlButton } from "./surveillance-panel-primitives";
+import type { VtoLockViewModel, VtoViewModel } from "../../../domain/model";
+import { createLocalizer, pluralUnit, type Localizer } from "../../../localization";
+import { formatDuration } from "../../../utils/format";
+import { renderControlButton } from "../../../components/surveillance-panel-primitives";
 
 export type RenderIconFn = (icon: string) => TemplateResult;
 export type IsBusyFn = (key: string) => boolean;

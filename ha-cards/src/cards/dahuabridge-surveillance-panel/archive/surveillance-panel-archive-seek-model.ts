@@ -1,5 +1,5 @@
-import type {HomeAssistant} from "../types/home-assistant";
-import {logCardInfo} from "../utils/logging";
+import type {HomeAssistant} from "../../../types/home-assistant";
+import {logCardInfo} from "../../../utils/logging";
 
 export const ARCHIVE_SEEK_STEP_SECONDS = 1;
 

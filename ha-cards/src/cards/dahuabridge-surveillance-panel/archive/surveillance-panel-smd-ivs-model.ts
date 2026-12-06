@@ -1,6 +1,6 @@
-import type {NvrArchiveSearchResultModel} from "../domain/archive";
-import type {CameraViewModel} from "../domain/model";
-import {createLocalizer, type Localizer} from "../localization";
+import type {NvrArchiveSearchResultModel} from "../../../domain/archive";
+import type {CameraViewModel} from "../../../domain/model";
+import {createLocalizer, type Localizer} from "../../../localization";
 
 export const SMD_IVS_ARCHIVE_MODE = "events" as const;
 

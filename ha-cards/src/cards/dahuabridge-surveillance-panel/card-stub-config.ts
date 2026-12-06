@@ -1,4 +1,4 @@
-import type { SurveillancePanelCardConfig } from "../types/card-config";
+import type { SurveillancePanelCardConfig } from "../../types/card-config";
 
 // Dashboard defaults must be available without importing the optional editor.
 export function createSurveillancePanelStubConfig(): SurveillancePanelCardConfig {

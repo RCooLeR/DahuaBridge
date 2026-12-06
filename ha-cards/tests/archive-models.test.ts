@@ -5,18 +5,18 @@ import {
     archiveModeForSelection,
     archiveRecordingsForMode,
     archiveUrlForMode,
-} from "../src/cards/surveillance-panel-archive-state-model";
+} from "../src/cards/dahuabridge-surveillance-panel/archive/surveillance-panel-archive-state-model";
 import {
     archiveSeekDateTimeFromSecond,
     buildArchiveTimeframeProxyPath,
     buildArchiveTimeframeSnapshotProxyPath,
     parseArchiveSeekSecond,
-} from "../src/cards/surveillance-panel-archive-seek-model";
+} from "../src/cards/dahuabridge-surveillance-panel/archive/surveillance-panel-archive-seek-model";
 import {
     createSelectedNativePlaybackState,
     isArchiveEventRecording,
     nativePlaybackMatchesRecording,
-} from "../src/cards/surveillance-panel-native-playback-model";
+} from "../src/cards/dahuabridge-surveillance-panel/archive/surveillance-panel-native-playback-model";
 import type {NvrArchiveRecordingModel, NvrArchiveSearchResultModel} from "../src/domain/archive";
 import type {CameraViewModel} from "../src/domain/model";
 

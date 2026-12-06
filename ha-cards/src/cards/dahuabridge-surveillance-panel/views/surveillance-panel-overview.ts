@@ -7,12 +7,12 @@ import {
   type CameraViewModel,
   type PanelSelection,
   type VtoViewModel,
-} from "../domain/model";
-import type { HassEntity } from "../types/home-assistant";
-import type { SurveillanceOverviewLayout } from "./surveillance-panel-state";
-import { renderIconButton } from "./surveillance-panel-primitives";
-import { renderCameraEventCountBadges } from "./surveillance-panel-event-badges";
-import type { Localizer } from "../localization";
+} from "../../../domain/model";
+import type { HassEntity } from "../../../types/home-assistant";
+import type { SurveillanceOverviewLayout } from "../surveillance-panel-state";
+import { renderIconButton } from "../../../components/surveillance-panel-primitives";
+import { renderCameraEventCountBadges } from "../../../components/surveillance-panel-event-badges";
+import type { Localizer } from "../../../localization";
 
 type OverviewTile = CameraViewModel | VtoViewModel;
 

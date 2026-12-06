@@ -1,4 +1,4 @@
-import type { TimelineEvent } from "../domain/events";
+import type { TimelineEvent } from "../../domain/events";
 import type {
   CameraViewModel,
   NvrViewModel,
@@ -6,7 +6,7 @@ import type {
   PanelSelection,
   SidebarFilter,
   VtoViewModel,
-} from "../domain/model";
+} from "../../domain/model";
 
 export type DetailTab = "overview" | "events" | "recordings" | "mp4" | "settings";
 export type EventViewMode = "recent" | "history";

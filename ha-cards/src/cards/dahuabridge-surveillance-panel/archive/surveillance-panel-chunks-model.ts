@@ -1,6 +1,6 @@
-import type {NvrArchiveSearchResultModel} from "../domain/archive";
-import type {CameraViewModel} from "../domain/model";
-import {createLocalizer, type Localizer} from "../localization";
+import type {NvrArchiveSearchResultModel} from "../../../domain/archive";
+import type {CameraViewModel} from "../../../domain/model";
+import {createLocalizer, type Localizer} from "../../../localization";
 
 export const CHUNKS_ARCHIVE_MODE = "chunks" as const;
 

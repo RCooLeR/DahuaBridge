@@ -1,7 +1,7 @@
-import type {NvrArchiveRecordingModel} from "../domain/archive";
-import type {CameraStreamProfileViewModel, CameraViewModel} from "../domain/model";
-import {resolveSelectedCameraStreamProfile} from "./surveillance-panel-media";
-import {isBridgeRtspRelayUrl} from "../ha/bridge-url";
+import type {NvrArchiveRecordingModel} from "../../../domain/archive";
+import type {CameraStreamProfileViewModel, CameraViewModel} from "../../../domain/model";
+import {resolveSelectedCameraStreamProfile} from "../../../components/surveillance-panel-media";
+import {isBridgeRtspRelayUrl} from "../../../ha/bridge-url";
 
 export interface SelectedNativePlaybackState {
     sourceDeviceId: string;

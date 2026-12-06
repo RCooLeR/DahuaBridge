@@ -2,8 +2,8 @@ import type {TemplateResult} from "lit";
 import {html, nothing} from "lit";
 import {repeat} from "lit/directives/repeat.js";
 
-import type {CameraViewModel} from "../domain/model";
-import type {Localizer} from "../localization";
+import type {CameraViewModel} from "../../../domain/model";
+import type {Localizer} from "../../../localization";
 import {
     ARCHIVE_SEEK_STEP_SECONDS,
     archiveSeekDateTimeFromSecond,

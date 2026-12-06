@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DahuaBridgeSurveillancePanelCard } from "../src/cards/surveillance-panel-card";
+import { DahuaBridgeSurveillancePanelCard } from "../src/cards/dahuabridge-surveillance-panel/dahuabridge-surveillance-panel";
 import type { CameraViewModel, PanelModel } from "../src/domain/model";
 import type { BridgeRecordingClipModel, NvrArchiveRecordingModel, NvrPlaybackSessionModel } from "../src/domain/archive";
 import { createPlaybackSession } from "../src/ha/bridge-playback";

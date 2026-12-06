@@ -6,13 +6,13 @@ import {
   resolveHlsPlaybackMode,
   resolveSourceFailureAction,
   resolveSourceFailureTransition,
-} from "../src/cards/surveillance-remote-stream";
+} from "../src/components/surveillance-remote-stream";
 import {
   clampStreamVolume,
   streamVolumeFromInputValue,
   streamVolumeIcon,
   streamVolumePercent,
-} from "../src/cards/surveillance-panel-player-audio-model";
+} from "../src/components/surveillance-panel-player-audio-model";
 
 describe("remote stream hls playback mode", () => {
   it("prefers hls.js when both hls.js and native hls are reported", () => {

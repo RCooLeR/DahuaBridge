@@ -1,13 +1,13 @@
 import { css, html, LitElement } from "lit";
 import type { TemplateResult } from "lit";
 
-import { parseConfig, type SurveillancePanelCardConfig } from "../types/card-config";
+import { parseConfig, type SurveillancePanelCardConfig } from "../../types/card-config";
 import type {
   HomeAssistant,
   LovelaceCardConfig,
   LovelaceCardEditor,
-} from "../types/home-assistant";
-import { createLocalizer, resolvePanelLanguage, type Localizer } from "../localization";
+} from "../../types/home-assistant";
+import { createLocalizer, resolvePanelLanguage, type Localizer } from "../../localization";
 import { createSurveillancePanelStubConfig } from "./card-stub-config";
 export { createSurveillancePanelStubConfig } from "./card-stub-config";
 

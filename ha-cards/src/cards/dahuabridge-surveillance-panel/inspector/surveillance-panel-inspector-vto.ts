@@ -1,8 +1,8 @@
 import { html, nothing, type TemplateResult } from "lit";
 
-import type { VtoViewModel } from "../domain/model";
-import type { Localizer } from "../localization";
-import type { DetailTab } from "./surveillance-panel-state";
+import type { VtoViewModel } from "../../../domain/model";
+import type { Localizer } from "../../../localization";
+import type { DetailTab } from "../surveillance-panel-state";
 import {
   type IsBusyFn,
   type OnVtoButtonAction,
@@ -12,7 +12,7 @@ import {
   renderVtoLockViews,
   renderVtoStatusOverview,
 } from "./surveillance-panel-inspector-shared";
-import { renderControlButton, renderSegmentButton } from "./surveillance-panel-primitives";
+import { renderControlButton, renderSegmentButton } from "../../../components/surveillance-panel-primitives";
 
 export function renderVtoInspector(
   vto: VtoViewModel,

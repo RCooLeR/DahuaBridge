@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { SurveillancePanelActions } from "../src/cards/surveillance-panel-actions";
+import { SurveillancePanelActions } from "../src/components/surveillance-panel-actions";
 import type { CameraViewModel } from "../src/domain/model";
 import type { HomeAssistant } from "../src/types/home-assistant";
 

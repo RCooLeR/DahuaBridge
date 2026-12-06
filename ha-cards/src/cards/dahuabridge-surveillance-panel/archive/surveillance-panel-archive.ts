@@ -4,11 +4,11 @@ import { repeat } from "lit/directives/repeat.js";
 import type {
   BridgeRecordingClipModel,
   NvrArchiveRecordingModel,
-} from "../domain/archive";
-import type { CameraViewModel, PanelModel } from "../domain/model";
-import type { Localizer } from "../localization";
-import { renderControlButton } from "./surveillance-panel-primitives";
-import type { EventFilterOption } from "./surveillance-panel-state";
+} from "../../../domain/archive";
+import type { CameraViewModel, PanelModel } from "../../../domain/model";
+import type { Localizer } from "../../../localization";
+import { renderControlButton } from "../../../components/surveillance-panel-primitives";
+import type { EventFilterOption } from "../surveillance-panel-state";
 
 interface RenderArchiveRecordingsArgs {
   t: Localizer;

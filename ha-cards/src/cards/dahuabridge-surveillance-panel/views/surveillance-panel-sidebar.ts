@@ -10,8 +10,8 @@ import {
   type RoomViewModel,
   type SidebarFilter,
   type VtoViewModel,
-} from "../domain/model";
-import { pluralUnit, type Localizer } from "../localization";
+} from "../../../domain/model";
+import { pluralUnit, type Localizer } from "../../../localization";
 
 type SidebarItemKind = "camera" | "vto" | "accessory" | "nvr";
 type SidebarTone = "neutral" | "success" | "warning" | "critical";

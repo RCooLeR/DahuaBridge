@@ -1,14 +1,14 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 
-import type { TimelineEvent } from "../domain/events";
+import type { TimelineEvent } from "../../../domain/events";
 import {
   EVENT_FILTER_ALL,
   type TimelineEventFilterOptions,
   type TimelineEventFilters,
-} from "./surveillance-panel-state";
-import { formatEventTime } from "../utils/format";
-import type { Localizer } from "../localization";
+} from "../surveillance-panel-state";
+import { formatEventTime } from "../../../utils/format";
+import type { Localizer } from "../../../localization";
 
 type EventViewMode = "recent" | "history";
 

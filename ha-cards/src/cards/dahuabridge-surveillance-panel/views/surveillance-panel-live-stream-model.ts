@@ -1,11 +1,11 @@
-import type {CameraViewModel} from "../domain/model";
+import type {CameraViewModel} from "../../../domain/model";
 import {
     availableCameraViewportSources,
     type CameraViewportSource,
     resolveSelectedCameraViewportSource,
     resolveSelectedCameraStreamProfile,
-} from "./surveillance-panel-media";
-import type {SelectedNativePlaybackState} from "./surveillance-panel-native-playback-model";
+} from "../../../components/surveillance-panel-media";
+import type {SelectedNativePlaybackState} from "../archive/surveillance-panel-native-playback-model";
 
 export interface SelectedCameraLiveStreamModel {
     selectedProfileKey: string | null;

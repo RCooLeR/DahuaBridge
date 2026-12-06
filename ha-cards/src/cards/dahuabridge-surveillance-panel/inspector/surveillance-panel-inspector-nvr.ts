@@ -1,11 +1,11 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 
-import type { NvrViewModel } from "../domain/model";
-import { pluralUnit, type Localizer } from "../localization";
-import type { DetailTab } from "./surveillance-panel-state";
+import type { NvrViewModel } from "../../../domain/model";
+import { pluralUnit, type Localizer } from "../../../localization";
+import type { DetailTab } from "../surveillance-panel-state";
 import { renderNvrSummaryChip, type RenderIconFn } from "./surveillance-panel-inspector-shared";
-import { renderSegmentButton } from "./surveillance-panel-primitives";
+import { renderSegmentButton } from "../../../components/surveillance-panel-primitives";
 
 export function renderNvrInspector(
   nvr: NvrViewModel,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { nothing, type TemplateResult } from "lit";
 
-import { renderCameraEventCountBadges } from "../src/cards/surveillance-panel-event-badges";
+import { renderCameraEventCountBadges } from "../src/components/surveillance-panel-event-badges";
 import type { CameraViewModel } from "../src/domain/model";
 
 describe("renderCameraEventCountBadges", () => {

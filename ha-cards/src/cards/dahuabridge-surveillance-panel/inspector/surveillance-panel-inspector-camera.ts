@@ -4,15 +4,15 @@ import { repeat } from "lit/directives/repeat.js";
 import {
   displayCameraLabel,
   type CameraViewModel,
-} from "../domain/model";
-import type { DetailTab } from "./surveillance-panel-state";
+} from "../../../domain/model";
+import type { DetailTab } from "../surveillance-panel-state";
 import {
   streamProfileLabel,
   streamSourceLabel,
 } from "./surveillance-panel-inspector-shared";
-import { renderSegmentButton } from "./surveillance-panel-primitives";
-import type { Localizer } from "../localization";
-import { liveSourceSelection, type LiveSourceSelection } from "../domain/devices";
+import { renderSegmentButton } from "../../../components/surveillance-panel-primitives";
+import type { Localizer } from "../../../localization";
+import { liveSourceSelection, type LiveSourceSelection } from "../../../domain/devices";
 
 export function renderCameraInspector(
   camera: CameraViewModel,

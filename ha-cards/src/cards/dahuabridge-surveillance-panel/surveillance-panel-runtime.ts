@@ -1,10 +1,10 @@
-import type {PanelSelection} from "../domain/model";
-import {buildPanelModel} from "../domain/model";
-import {type BridgeEvent, type BridgeEventQuery, fetchBridgeEvents} from "../ha/bridge-events";
-import {fetchRegistrySnapshot, type RegistrySnapshot} from "../ha/registry";
-import type {SurveillancePanelCardConfig} from "../types/card-config";
-import type {HomeAssistant} from "../types/home-assistant";
-import {logCardInfo, logCardWarn, redactUrlForLog} from "../utils/logging";
+import type {PanelSelection} from "../../domain/model";
+import {buildPanelModel} from "../../domain/model";
+import {type BridgeEvent, type BridgeEventQuery, fetchBridgeEvents} from "../../ha/bridge-events";
+import {fetchRegistrySnapshot, type RegistrySnapshot} from "../../ha/registry";
+import type {SurveillancePanelCardConfig} from "../../types/card-config";
+import type {HomeAssistant} from "../../types/home-assistant";
+import {logCardInfo, logCardWarn, redactUrlForLog} from "../../utils/logging";
 
 interface BridgeEventRequest {
     eventsUrl: string;

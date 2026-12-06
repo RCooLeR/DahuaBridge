@@ -3,30 +3,30 @@ import {html, LitElement, nothing} from "lit";
 import {keyed} from "lit/directives/keyed.js";
 import {repeat} from "lit/directives/repeat.js";
 
-import {registerCustomCard} from "../register-card";
+import {registerCustomCard} from "../../register-card";
 
 import {createSurveillancePanelStubConfig} from "./card-stub-config";
 import {PlaybackLifecycle, type PlaybackOperation} from "./playback-lifecycle";
-import {liveSourceSelection, type LiveSourceSelection} from "../domain/devices";
-import {currentCameraEntity} from "../ha/native-camera";
-import {SurveillancePanelActions} from "./surveillance-panel-actions";
+import {liveSourceSelection, type LiveSourceSelection} from "../../domain/devices";
+import {currentCameraEntity} from "../../ha/native-camera";
+import {SurveillancePanelActions} from "../../components/surveillance-panel-actions";
 import {SurveillancePanelRuntime} from "./surveillance-panel-runtime";
-import {surveillancePanelStyles} from "./surveillance-panel-styles";
-import {renderCameraEventCountBadges} from "./surveillance-panel-event-badges";
-import {renderSurveillancePanelEvents} from "./surveillance-panel-events";
-import {renderSurveillancePanelHeader} from "./surveillance-panel-header";
-import {renderSurveillancePanelSidebar} from "./surveillance-panel-sidebar";
-import {renderSurveillancePanelOverview} from "./surveillance-panel-overview";
-import {renderSurveillancePanelInspector} from "./surveillance-panel-inspector";
+import {surveillancePanelStyles} from "../../styles/surveillance-panel-styles";
+import {renderCameraEventCountBadges} from "../../components/surveillance-panel-event-badges";
+import {renderSurveillancePanelEvents} from "./views/surveillance-panel-events";
+import {renderSurveillancePanelHeader} from "./views/surveillance-panel-header";
+import {renderSurveillancePanelSidebar} from "./views/surveillance-panel-sidebar";
+import {renderSurveillancePanelOverview} from "./views/surveillance-panel-overview";
+import {renderSurveillancePanelInspector} from "./inspector/surveillance-panel-inspector";
 import {
     localizeIntercomError,
     localizeIntercomStatus,
-} from "./surveillance-panel-intercom-status";
+} from "../../components/surveillance-panel-intercom-status";
 import {
     renderArchiveRecordings,
     renderBridgeRecordings,
     resolveSelectedNvrArchiveCamera,
-} from "./surveillance-panel-archive";
+} from "./archive/surveillance-panel-archive";
 import {
     availablePlaybackViewportSources,
     availableStreamViewportSources,
@@ -48,14 +48,14 @@ import {
     resolveStreamViewportSource,
     syncRemoteStreamStyles,
     syncViewportAudioState,
-} from "./surveillance-panel-media";
+} from "../../components/surveillance-panel-media";
 import {
     ARCHIVE_PAGE_SIZE,
     archiveMissingUrlMessage,
     archiveModeForSelection,
     archiveUrlForMode,
     type ArchiveRecordingsMode,
-} from "./surveillance-panel-archive-state-model";
+} from "./archive/surveillance-panel-archive-state-model";
 import {
     archiveCurrentTimeOfDaySecond,
     archiveDefaultTimeframeEndTime,
@@ -67,15 +67,15 @@ import {
     signHomeAssistantPath,
     todayDateInputValue,
     toDateInputValue,
-} from "./surveillance-panel-archive-seek-model";
-import {renderArchiveSeekPanel as renderArchiveSeekPanelView} from "./surveillance-panel-archive-seek";
-import {selectedCameraLiveStreamModel} from "./surveillance-panel-live-stream-model";
+} from "./archive/surveillance-panel-archive-seek-model";
+import {renderArchiveSeekPanel as renderArchiveSeekPanelView} from "./archive/surveillance-panel-archive-seek";
+import {selectedCameraLiveStreamModel} from "./views/surveillance-panel-live-stream-model";
 import {
     bridgeRecordingDownloadBusyKey as bridgeRecordingDownloadActionKey,
     MP4_PAGE_SIZE,
     selectedBridgeRecordingPlaybackForCamera as selectBridgeRecordingPlaybackForCamera,
     type SelectedBridgeRecordingPlaybackState,
-} from "./surveillance-panel-mp4-model";
+} from "./archive/surveillance-panel-mp4-model";
 import {
     archivePlaybackStreamCandidates,
     createSelectedNativePlaybackState,
@@ -84,21 +84,21 @@ import {
     resolveMainArchivePlaybackProfile,
     selectedNativePlaybackForCamera as selectNativePlaybackForCamera,
     type SelectedNativePlaybackState,
-} from "./surveillance-panel-native-playback-model";
+} from "./archive/surveillance-panel-native-playback-model";
 import {
     renderControlButton as renderControlPrimitive,
     renderIconButton as renderIconPrimitive,
     renderSegmentButton as renderSegmentPrimitive,
     type ControlTone,
-} from "./surveillance-panel-primitives";
+} from "../../components/surveillance-panel-primitives";
 import {
     DEFAULT_STREAM_VOLUME,
     clampStreamVolume,
     streamVolumeFromInputValue,
     streamVolumeIcon,
     streamVolumePercent,
-} from "./surveillance-panel-player-audio-model";
-import type {BridgeEvent} from "../ha/bridge-events";
+} from "../../components/surveillance-panel-player-audio-model";
+import type {BridgeEvent} from "../../ha/bridge-events";
 import type {
     BridgeRecordingClipListModel,
     BridgeRecordingClipModel,
@@ -107,24 +107,24 @@ import type {
     NvrArchiveExportClipModel,
     NvrArchiveRecordingModel,
     NvrArchiveSearchResultModel,
-} from "../domain/archive";
-import { createPlaybackSessionRequest } from "../domain/archive";
+} from "../../domain/archive";
+import { createPlaybackSessionRequest } from "../../domain/archive";
 import {
     exportArchiveRecording,
     fetchArchiveRecordings,
     fetchBridgeRecordings,
     waitForArchiveExportCompletion,
-} from "../ha/bridge-archive";
-import {buildNvrEventSummaryUrl, fetchNvrEventSummary,} from "../ha/bridge-event-summary";
-import {createPlaybackSession} from "../ha/bridge-playback";
-import { buildBridgeEndpointUrl } from "../ha/bridge-url";
-import {postBridgeRequest} from "../ha/actions";
+} from "../../ha/bridge-archive";
+import {buildNvrEventSummaryUrl, fetchNvrEventSummary,} from "../../ha/bridge-event-summary";
+import {createPlaybackSession} from "../../ha/bridge-playback";
+import { buildBridgeEndpointUrl } from "../../ha/bridge-url";
+import {postBridgeRequest} from "../../ha/actions";
 import {
     BridgeIntercomSessionController,
     type BridgeIntercomSnapshot,
     resolveIntercomOfferUrl,
-} from "../ha/bridge-intercom";
-import type {RegistrySnapshot} from "../ha/registry";
+} from "../../ha/bridge-intercom";
+import type {RegistrySnapshot} from "../../ha/registry";
 import {
     buildPanelModel,
     type CameraViewModel,
@@ -137,13 +137,13 @@ import {
     type SidebarFilter,
     supportsAuxTarget,
     type VtoViewModel,
-} from "../domain/model";
-import {type PanelTodayEventSummaryModel, summarizePanelTodayEvents,} from "../domain/event-summary";
-import {openExternalUrl} from "../utils/browser";
-import {logCardInfo, redactUrlForLog} from "../utils/logging";
-import {parseConfig, type SurveillancePanelCardConfig} from "../types/card-config";
-import type {HomeAssistant, LovelaceCard, LovelaceCardConfig,} from "../types/home-assistant";
-import {createLocalizer, resolvePanelLanguage, type Localizer} from "../localization";
+} from "../../domain/model";
+import {type PanelTodayEventSummaryModel, summarizePanelTodayEvents,} from "../../domain/event-summary";
+import {openExternalUrl} from "../../utils/browser";
+import {logCardInfo, redactUrlForLog} from "../../utils/logging";
+import {parseConfig, type SurveillancePanelCardConfig} from "../../types/card-config";
+import type {HomeAssistant, LovelaceCard, LovelaceCardConfig,} from "../../types/home-assistant";
+import {createLocalizer, resolvePanelLanguage, type Localizer} from "../../localization";
 import {
     boundedEventHistoryPage,
     buildTimelineEventFilterOptions,
@@ -166,7 +166,7 @@ import {
     vtoBadgeTone,
 } from "./surveillance-panel-state";
 
-const BRIDGE_LOGO_URL = new URL("../assets/logo-white.png?no-inline", import.meta.url).href;
+const BRIDGE_LOGO_URL = new URL("../../assets/logo-white.png?no-inline", import.meta.url).href;
 
 const EVENT_WINDOW_OPTIONS = [
     {hours: 1, label: "1H"},

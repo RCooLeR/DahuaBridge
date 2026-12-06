@@ -19,9 +19,9 @@ import {
   resolveStreamViewportSource,
   vtoPreviewImageSrc,
   type CameraViewportSource,
-} from "../src/cards/surveillance-panel-media";
-import { selectedCameraLiveStreamModel } from "../src/cards/surveillance-panel-live-stream-model";
-import { archivePlaybackStreamCandidates } from "../src/cards/surveillance-panel-native-playback-model";
+} from "../src/components/surveillance-panel-media";
+import { selectedCameraLiveStreamModel } from "../src/cards/dahuabridge-surveillance-panel/views/surveillance-panel-live-stream-model";
+import { archivePlaybackStreamCandidates } from "../src/cards/dahuabridge-surveillance-panel/archive/surveillance-panel-native-playback-model";
 import type { CameraViewModel } from "../src/domain/model";
 
 function buildCamera(overrides: Partial<CameraViewModel> = {}): CameraViewModel {

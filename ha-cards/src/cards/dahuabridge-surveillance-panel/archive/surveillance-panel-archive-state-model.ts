@@ -1,7 +1,7 @@
-import type {NvrArchiveSearchResultModel} from "../domain/archive";
-import type {CameraViewModel, PanelSelection} from "../domain/model";
-import {createLocalizer, type Localizer} from "../localization";
-import type {DetailTab} from "./surveillance-panel-state";
+import type {NvrArchiveSearchResultModel} from "../../../domain/archive";
+import type {CameraViewModel, PanelSelection} from "../../../domain/model";
+import {createLocalizer, type Localizer} from "../../../localization";
+import type {DetailTab} from "../surveillance-panel-state";
 import {
     SMD_IVS_ARCHIVE_MODE,
     smdIvsArchiveMissingUrlMessage,

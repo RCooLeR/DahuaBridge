@@ -10,13 +10,14 @@ management.
 2. `src/domain/devices.ts` reads entity attributes and bridge feature metadata.
 3. `src/domain/model.ts` builds the panel view model and rewrites bridge URLs
    with `browser_bridge_url` when configured.
-4. `src/cards/*` renders the panel, tile, live viewport, archive lists, and controls.
+4. `src/cards/<tag>/` holds one folder per card (panel, tile) and `src/components/` the
+   viewport, stream and control pieces both cards render; `src/index.ts` registers them.
 5. `src/ha/*` contains browser requests to bridge endpoints.
 
 ## Live Media
 
-`src/cards/surveillance-panel-media.ts` chooses a live source for the selected
-camera or VTO. `src/cards/surveillance-remote-stream.ts` attaches HLS, DASH, or
+`src/components/surveillance-panel-media.ts` chooses a live source for the selected
+camera or VTO. `src/components/surveillance-remote-stream.ts` attaches HLS, DASH, or
 MJPEG sources and falls back through the ordered source list when a source fails.
 
 Native Home Assistant rendering uses the integration's configured live profile.
@@ -61,20 +62,20 @@ results are held in separate state slots so one list cannot replace the other.
 
 ## Module Map
 
-- `src/cards/surveillance-panel-card.ts`: panel coordination, selection, bridge request dispatch
-- `src/cards/surveillance-panel-archive.ts`: SMD/IVS, chunk, and MP4 list rendering
-- `src/cards/surveillance-panel-smd-ivs-model.ts`: SMD/IVS archive list source model
-- `src/cards/surveillance-panel-chunks-model.ts`: recording chunk archive list source model
-- `src/cards/surveillance-panel-archive-state-model.ts`: active archive list mode and list state helpers
-- `src/cards/surveillance-panel-archive-seek-model.ts`: archive seek date/time and proxy URL helpers
-- `src/cards/surveillance-panel-archive-seek.ts`: archive seek UI element
-- `src/cards/surveillance-panel-mp4-model.ts`: manual MP4 list playback/download model
-- `src/cards/surveillance-panel-native-playback-model.ts`: direct RTSP archive playback model
-- `src/cards/surveillance-panel-live-stream-model.ts`: selected camera live stream model
-- `src/cards/surveillance-panel-media.ts`: live and MP4 viewport composition
-- `src/cards/surveillance-panel-viewport-sources.ts`: live source/profile selection
-- `src/cards/surveillance-remote-stream.ts`: browser media attach lifecycle
-- `src/cards/surveillance-tile-card.ts`: compact single-device card
+- `src/cards/dahuabridge-surveillance-panel/dahuabridge-surveillance-panel.ts`: panel coordination, selection, bridge request dispatch
+- `src/cards/dahuabridge-surveillance-panel/archive/surveillance-panel-archive.ts`: SMD/IVS, chunk, and MP4 list rendering
+- `src/cards/dahuabridge-surveillance-panel/archive/surveillance-panel-smd-ivs-model.ts`: SMD/IVS archive list source model
+- `src/cards/dahuabridge-surveillance-panel/archive/surveillance-panel-chunks-model.ts`: recording chunk archive list source model
+- `src/cards/dahuabridge-surveillance-panel/archive/surveillance-panel-archive-state-model.ts`: active archive list mode and list state helpers
+- `src/cards/dahuabridge-surveillance-panel/archive/surveillance-panel-archive-seek-model.ts`: archive seek date/time and proxy URL helpers
+- `src/cards/dahuabridge-surveillance-panel/archive/surveillance-panel-archive-seek.ts`: archive seek UI element
+- `src/cards/dahuabridge-surveillance-panel/archive/surveillance-panel-mp4-model.ts`: manual MP4 list playback/download model
+- `src/cards/dahuabridge-surveillance-panel/archive/surveillance-panel-native-playback-model.ts`: direct RTSP archive playback model
+- `src/cards/dahuabridge-surveillance-panel/views/surveillance-panel-live-stream-model.ts`: selected camera live stream model
+- `src/components/surveillance-panel-media.ts`: live and MP4 viewport composition
+- `src/components/surveillance-panel-viewport-sources.ts`: live source/profile selection
+- `src/components/surveillance-remote-stream.ts`: browser media attach lifecycle
+- `src/cards/dahuabridge-surveillance-tile/dahuabridge-surveillance-tile.ts`: compact single-device card
 - `src/domain/archive.ts`: archive capability and row models
 - `src/domain/devices.ts`: Home Assistant entity to device capability mapping
 - `src/domain/model.ts`: panel/tile view models

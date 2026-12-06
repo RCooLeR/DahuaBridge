@@ -1,5 +1,5 @@
-import type {BridgeRecordingClipModel} from "../domain/archive";
-import type {CameraViewModel} from "../domain/model";
+import type {BridgeRecordingClipModel} from "../../../domain/archive";
+import type {CameraViewModel} from "../../../domain/model";
 
 export const MP4_PAGE_SIZE = 20;
 

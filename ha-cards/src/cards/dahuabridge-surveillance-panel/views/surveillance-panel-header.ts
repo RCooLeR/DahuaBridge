@@ -1,8 +1,8 @@
 import { html, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 
-import { displayCameraLabel, type HeaderMetric, type PanelModel, type VtoViewModel } from "../domain/model";
-import type { Localizer } from "../localization";
+import { displayCameraLabel, type HeaderMetric, type PanelModel, type VtoViewModel } from "../../../domain/model";
+import type { Localizer } from "../../../localization";
 
 interface RenderSurveillancePanelHeaderArgs {
   model: PanelModel;

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DahuaBridgeRemoteStreamElement, type RemoteStreamDescriptor } from "../src/cards/surveillance-remote-stream";
+import { DahuaBridgeRemoteStreamElement, type RemoteStreamDescriptor } from "../src/components/surveillance-remote-stream";
 
 const engines = vi.hoisted(() => ({ callbacks: new Map<string, () => void>(), reset: vi.fn(), destroy: vi.fn(), initialize: vi.fn(), failHls: false }));
 vi.mock("dashjs", () => ({ MediaPlayer: () => ({ create: () => ({ updateSettings: vi.fn(), on: vi.fn(), initialize: engines.initialize, reset: engines.reset }) }) }));
