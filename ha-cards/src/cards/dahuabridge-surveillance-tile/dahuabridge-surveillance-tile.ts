@@ -1,5 +1,4 @@
-import { css, html, LitElement, nothing, type TemplateResult } from "lit";
-import { z } from "zod";
+import { html, LitElement, nothing, type TemplateResult } from "lit";
 
 import { registerCustomCard } from "../../register-card";
 
@@ -22,12 +21,7 @@ import {
   type CameraViewModel,
   type VtoViewModel,
 } from "../../domain/model";
-import {
-  browserBridgeUrlSchema,
-  parseCardConfigSchema,
-  vtoCardConfigSchema,
-  type SurveillancePanelCardConfig,
-} from "../../types/card-config";
+import {parseCardConfigSchema} from "../../types/card-config";
 import type {
   HomeAssistant,
   LovelaceCard,
@@ -40,7 +34,6 @@ import {
 } from "../../ha/bridge-event-summary";
 import {
   BridgeIntercomSessionController,
-  type BridgeIntercomSnapshot,
   resolveIntercomOfferUrl,
 } from "../../ha/bridge-intercom";
 import {
@@ -49,41 +42,23 @@ import {
 } from "../../components/surveillance-panel-intercom-status";
 import {
   summarizePanelTodayEvents,
-  type NvrEventSummaryModel,
   type PanelTodayEventSummaryModel,
 } from "../../domain/event-summary";
 import {
   syncRemoteStreamStyles,
 } from "../../components/surveillance-panel-media";
-import { surveillancePanelBaseStyles, surveillancePanelOverviewStyles } from "../../styles/surveillance-panel-styles";
 import { renderCameraEventCountBadges } from "../../components/surveillance-panel-event-badges";
 import { openExternalUrl } from "../../utils/browser";
 import { logCardInfo, redactUrlForLog } from "../../utils/logging";
 import { createLocalizer, resolvePanelLanguage, type Localizer } from "../../localization";
-
-const configSchema = z.object({
-  type: z.literal("custom:dahuabridge-surveillance-tile"),
-  device_id: z.string().trim().min(1),
-  title: z.string().trim().min(1).optional(),
-  browser_bridge_url: browserBridgeUrlSchema.optional(),
-  vto: vtoCardConfigSchema,
-});
-
-type CompactCardConfig = z.infer<typeof configSchema> & LovelaceCardConfig;
-
-const DISCOVERY_CONFIG_BASE: SurveillancePanelCardConfig = {
-  type: "custom:dahuabridge-surveillance-panel",
-  event_lookback_hours: 12,
-  bridge_event_poll_seconds: 15,
-  max_events: 14,
-};
-
-const INITIAL_VTO_MICROPHONE_STATE: BridgeIntercomSnapshot = {
-  enabled: false,
-  phase: "idle",
-  statusText: "Mic inactive",
-  error: "",
-};
+import {
+  configSchema,
+  DISCOVERY_CONFIG_BASE,
+  ensureTileSummaryChannel,
+  INITIAL_VTO_MICROPHONE_STATE,
+  type CompactCardConfig,
+} from "./dahuabridge-surveillance-tile.model";
+import { surveillanceTileStyles } from "./dahuabridge-surveillance-tile.styles";
 
 export class DahuaBridgeSurveillanceTileCard
   extends LitElement
@@ -100,134 +75,7 @@ export class DahuaBridgeSurveillanceTileCard
     _eventSummary: { state: true },
   } as const;
 
-  static styles = [
-    surveillancePanelBaseStyles,
-    surveillancePanelOverviewStyles,
-    css`
-      :host {
-        height: auto;
-      }
-
-      ha-card {
-        aspect-ratio: auto;
-        min-height: 0;
-        max-height: none;
-        height: auto;
-        background: rgba(6, 16, 26, 0.98);
-      }
-
-      .tile-shell {
-        display: grid;
-        gap: 0;
-        padding: 0;
-      }
-
-      .tile-card {
-        position: relative;
-        overflow: hidden;
-        border-radius: 8px;
-        border: 1px solid var(--db-border);
-        background: rgba(5, 13, 21, 0.92);
-      }
-
-      .tile-card .tile-media {
-        aspect-ratio: 16 / 9;
-        border-bottom: 0;
-      }
-
-      .tile-topbar {
-        position: absolute;
-        top: 10px;
-        left: 10px;
-        z-index: 2;
-        display: flex;
-        align-items: flex-start;
-        justify-content: space-between;
-        gap: 10px;
-        pointer-events: none;
-      }
-
-      .tile-topbar-copy {
-        display: flex;
-        align-items: flex-start;
-        gap: 8px;
-        min-width: 0;
-        max-width: 100%;
-      }
-
-      .tile-title-banner {
-        min-width: 0;
-        max-width: 100%;
-        flex: 1 1 auto;
-        padding: 7px 10px;
-        border-radius: 8px;
-        border: 1px solid rgba(255, 255, 255, 0.14);
-        background: rgba(7, 18, 29, 0.56);
-        backdrop-filter: blur(14px);
-        -webkit-backdrop-filter: blur(14px);
-      }
-
-      .tile-title-banner .tile-name {
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-
-      .tile-indicators {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        padding: 8px 10px;
-        border-radius: 999px;
-        border: 1px solid rgba(255, 255, 255, 0.14);
-        background: rgba(7, 18, 29, 0.56);
-        backdrop-filter: blur(14px);
-        -webkit-backdrop-filter: blur(14px);
-      }
-
-      .tile-indicators .recording-dot {
-        width: 8px;
-        height: 8px;
-      }
-
-      .tile-controls {
-        right: 10px;
-        bottom: 10px;
-        gap: 6px;
-      }
-
-      .tile-overlay-badges {
-        padding-right: 212px;
-      }
-
-      .tile-copy {
-        display: grid;
-        gap: 8px;
-      }
-
-      .tile-copy .badge {
-        max-width: 100%;
-      }
-
-      @media (max-width: 480px) {
-        .tile-topbar-copy {
-          flex-wrap: wrap;
-        }
-
-        .tile-overlay-badges {
-          padding-right: 0;
-          padding-bottom: 54px;
-        }
-
-        .tile-controls {
-          left: 10px;
-          right: 10px;
-          justify-content: flex-end;
-          flex-wrap: wrap;
-        }
-      }
-    `,
-  ];
+  static styles = surveillanceTileStyles;
 
   hass?: HomeAssistant;
 
@@ -1083,31 +931,6 @@ export class DahuaBridgeSurveillanceTileCard
     this._eventSummary = summary;
     this.requestUpdate("_eventSummary", previousSummary);
   }
-}
-
-function ensureTileSummaryChannel(
-  summary: NvrEventSummaryModel,
-  channel: number | null,
-): NvrEventSummaryModel {
-  if (channel === null || channel <= 0) {
-    return summary;
-  }
-  if (summary.channels.some((item) => item.channel === channel)) {
-    return summary;
-  }
-  if (summary.totalCount <= 0) {
-    return summary;
-  }
-  return {
-    ...summary,
-    channels: [
-      {
-        channel,
-        totalCount: summary.totalCount,
-        items: summary.items,
-      },
-    ],
-  };
 }
 
 registerCustomCard(
