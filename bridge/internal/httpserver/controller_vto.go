@@ -2,17 +2,46 @@ package httpserver
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
 	"RCooLeR/DahuaBridge/internal/dahua"
+	mediaapi "RCooLeR/DahuaBridge/internal/media"
 
 	"github.com/go-chi/chi/v5"
 )
 
 func (c *controller) registerVTORoutes(router chi.Router) {
+	router.With(rateLimitMiddleware(c.mediaLimiter)).Post("/api/v1/vto/{deviceID}/intercom/test-tone", func(w http.ResponseWriter, r *http.Request) {
+		if c.media == nil || !c.media.Enabled() {
+			writeServiceUnavailableError(w, "media layer is disabled")
+			return
+		}
+		entry, ok := findStreamEntry(c.snapshots.ListStreams(false), chi.URLParam(r, "deviceID"))
+		if !ok || entry.DeviceKind != dahua.DeviceKindVTO {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "vto intercom stream not found"})
+			return
+		}
+		tone, ok := c.media.(interface {
+			PlayIntercomTestTone(context.Context, string) error
+		})
+		if !ok {
+			writeServiceUnavailableError(w, "intercom test tone is unavailable")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+		defer cancel()
+		if err := tone.PlayIntercomTestTone(ctx, entry.ID); err != nil {
+			if !writeIntercomError(w, err) {
+				writeJSON(w, http.StatusBadGateway, map[string]string{"code": "intercom_unavailable", "error": "VTO test tone failed"})
+			}
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "device_id": entry.ID})
+	})
 	router.With(rateLimitMiddleware(c.adminLimiter)).Post("/api/v1/vto/{deviceID}/locks/{lockIndex}/unlock", func(w http.ResponseWriter, r *http.Request) {
 		if c.actions == nil {
 			writeServiceUnavailableError(w, "action layer is not configured")
@@ -224,4 +253,18 @@ func (c *controller) registerVTORoutes(router chi.Router) {
 
 		writeJSON(w, http.StatusOK, c.media.SetIntercomUplinkEnabled(entry.ID, false))
 	})
+}
+
+func writeIntercomError(w http.ResponseWriter, err error) bool {
+	switch {
+	case errors.Is(err, mediaapi.ErrIntercomBusy):
+		writeJSON(w, http.StatusConflict, map[string]string{"code": "intercom_busy", "error": "VTO talk channel is busy"})
+	case errors.Is(err, mediaapi.ErrIntercomCodecUnsupported):
+		writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"code": "intercom_codec_unsupported", "error": "VTO talk audio codec is unsupported"})
+	case errors.Is(err, mediaapi.ErrIntercomUnavailable):
+		writeJSON(w, http.StatusBadGateway, map[string]string{"code": "intercom_unavailable", "error": "VTO talk channel is unavailable"})
+	default:
+		return false
+	}
+	return true
 }

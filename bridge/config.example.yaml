@@ -354,6 +354,10 @@ devices:
     # First VTO entry.
     - # Stable device ID used internally, in URLs and Home Assistant unique IDs.
       id: example_vto
+      # Optional firmware workaround: verify G.711A/8000 before each talk.
+      # Changes the main audio encoder; both settings are required to enable it.
+      allow_config_writes: false
+      talkback_force_g711: false
       # Friendly display name shown to users.
       name: "Example VTO"
       # Manufacturer string shown in UI/device registry.

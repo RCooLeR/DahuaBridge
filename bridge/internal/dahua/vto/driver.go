@@ -22,13 +22,14 @@ import (
 )
 
 type Driver struct {
-	mu     sync.RWMutex
-	cfg    config.DeviceConfig
-	client *cgi.Client
-	rpc    *rpcClient
-	rtsp   *dahuartsp.Checker
-	onvif  *onvif.Client
-	logger zerolog.Logger
+	talkPrepareMu sync.Mutex // Serializes optional talk codec reads/writes, separate from cached state.
+	mu            sync.RWMutex
+	cfg           config.DeviceConfig
+	client        *cgi.Client
+	rpc           *rpcClient
+	rtsp          *dahuartsp.Checker
+	onvif         *onvif.Client
+	logger        zerolog.Logger
 
 	probeCache       *cachedProbeMetadata
 	probeCacheExpiry time.Time

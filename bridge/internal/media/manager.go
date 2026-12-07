@@ -329,8 +329,16 @@ func (m *Manager) IntercomUplinkEnabled(streamID string) bool {
 	}
 
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.intercomUplinkEnabledLocked(streamID)
+}
+
+// intercomUplinkEnabledLocked requires m.mu and never acquires a worker mutex.
+func (m *Manager) intercomUplinkEnabledLocked(streamID string) bool {
+	if len(m.cfg.WebRTCUplinkTargets) == 0 {
+		return false
+	}
 	enabled, ok := m.intercomUplinkEnabled[streamID]
-	m.mu.Unlock()
 	if ok {
 		return enabled
 	}
@@ -590,7 +598,7 @@ func (m *Manager) removeWebRTCSession(key string, session *webrtcSession) {
 	if existing, ok := m.webrtcPeers[key]; ok && existing == session {
 		delete(m.webrtcPeers, key)
 		m.setMediaWorkerCountLocked()
-		m.logWorkerInventoryLocked("removed", session.status())
+		m.logWorkerInventoryLocked("removed", session.status(m.intercomUplinkEnabledLocked(session.streamID)))
 		if m.metrics != nil {
 			m.metrics.SetMediaViewers(session.streamID, session.profileName, 0)
 		}
@@ -649,7 +657,7 @@ func (m *Manager) workerStatusesLocked() []WorkerStatus {
 		statuses = append(statuses, job.status())
 	}
 	for _, session := range m.webrtcPeers {
-		statuses = append(statuses, session.status())
+		statuses = append(statuses, session.status(m.intercomUplinkEnabledLocked(session.streamID)))
 	}
 	return statuses
 }

@@ -196,6 +196,11 @@ The bridge exposes:
 - intercom session status
 - bridge session reset
 - browser microphone uplink export controls
+- native VTO RTSP talkback with G.711 codec negotiation and one talker per device
+- optional verified G.711A/8 kHz preparation before talk (`talkback_force_g711`)
+- explicit three-second speaker test tone without a browser microphone
+
+See [VTO browser talk](vto-talk.md) for firmware compatibility and setup.
 
 APIs:
 

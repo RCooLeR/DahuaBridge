@@ -5,8 +5,21 @@ import {
   buildWebRtcOfferUrl,
   resolveIntercomOfferUrl,
 } from "../src/ha/bridge-intercom";
+import { preferIntercomCodecs } from "../src/ha/bridge-intercom-audio";
 
 describe("bridge intercom helpers", () => {
+  it("selects mono PCMA then PCMU for the microphone", () => {
+    const codecs: RTCRtpCodec[] = [
+      { mimeType: "audio/opus", clockRate: 48000, channels: 2 },
+      { mimeType: "audio/PCMU", clockRate: 8000, channels: 1 },
+      { mimeType: "audio/PCMA", clockRate: 8000, channels: 1 },
+    ];
+    expect(preferIntercomCodecs(codecs).map((codec) => codec.mimeType)).toEqual([
+      "audio/PCMA", "audio/PCMU",
+    ]);
+    expect(codecs[0]?.mimeType).toBe("audio/opus");
+  });
+
   it("builds an offer URL from the bridge intercom helper page path", () => {
     expect(
       buildWebRtcOfferUrl("https://ha.example.com/bridge/api/v1/media/intercom/front_vto/quality"),
@@ -54,6 +67,148 @@ describe("bridge intercom helpers", () => {
 });
 
 describe("BridgeIntercomSessionController", () => {
+  it("keeps sending microphone codecs separate from receiving preview audio", async () => {
+    const track = microphoneTrack();
+    const peer = new FakePeerConnection();
+    const controller = new BridgeIntercomSessionController({
+      onChange: vi.fn(),
+      getUserMedia: async () => microphoneStream(track),
+      createPeerConnection: () => peer as unknown as RTCPeerConnection,
+      getAudioCapabilities: () => ({ codecs: [
+        { mimeType: "audio/opus", clockRate: 48000, channels: 2 },
+        { mimeType: "audio/PCMA", clockRate: 8000, channels: 1 },
+      ], headerExtensions: [] }),
+      fetchImpl: vi.fn().mockResolvedValue({ ok: true, json: async () => ({ type: "answer", sdp: "answer" }) }),
+    });
+    await controller.enable("https://bridge/api/v1/media/intercom/vto/quality");
+    expect(peer.transceivers.map((item) => item.direction)).toEqual(["recvonly", "recvonly", "sendonly"]);
+    expect(peer.transceivers[1]?.setCodecPreferences).not.toHaveBeenCalled();
+    expect(peer.transceivers[2]?.setCodecPreferences).toHaveBeenCalledWith([
+      { mimeType: "audio/PCMA", clockRate: 8000, channels: 1 },
+    ]);
+    await controller.disable();
+  });
+
+  it("releases the microphone if signaling never finishes", async () => {
+    vi.useFakeTimers();
+    try {
+      const track = microphoneTrack();
+      const peer = new FakePeerConnection();
+      const controller = new BridgeIntercomSessionController({
+        onChange: vi.fn(),
+        getUserMedia: async () => microphoneStream(track),
+        createPeerConnection: () => peer as unknown as RTCPeerConnection,
+        fetchImpl: vi.fn((_url, init) => new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+        })),
+      });
+      const pending = controller.enable("https://bridge/api/v1/media/intercom/vto/quality");
+      await vi.advanceTimersByTimeAsync(30_000);
+      await pending;
+      expect(track.stop).toHaveBeenCalledOnce();
+      expect(peer.closed).toBe(true);
+      expect(controller.currentSnapshot()).toMatchObject({ enabled: false, phase: "error", error: "Microphone connection negotiation timed out." });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("times out an unanswered permission prompt and stops its late grant", async () => {
+    vi.useFakeTimers();
+    try {
+      let grant!: (stream: MediaStream) => void;
+      const track = microphoneTrack();
+      const controller = new BridgeIntercomSessionController({
+        onChange: vi.fn(),
+        getUserMedia: () => new Promise((resolve) => { grant = resolve; }),
+        createPeerConnection: () => new FakePeerConnection() as unknown as RTCPeerConnection,
+      });
+      const pending = controller.enable("https://bridge/api/v1/media/intercom/vto/quality");
+      await vi.advanceTimersByTimeAsync(30_000);
+      await pending;
+      expect(controller.currentSnapshot()).toMatchObject({ enabled: false, phase: "error" });
+      grant(microphoneStream(track));
+      await Promise.resolve();
+      expect(track.stop).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("releases the connection when the microphone is unplugged", async () => {
+    const track = microphoneTrack();
+    const peer = new FakePeerConnection();
+    const controller = new BridgeIntercomSessionController({
+      onChange: vi.fn(),
+      getUserMedia: async () => microphoneStream(track),
+      createPeerConnection: () => peer as unknown as RTCPeerConnection,
+      fetchImpl: vi.fn().mockResolvedValue({ ok: true, json: async () => ({ type: "answer", sdp: "answer" }) }),
+    });
+    await controller.enable("https://bridge/api/v1/media/intercom/vto/quality");
+    track.dispatchEvent(new Event("ended"));
+    expect(peer.closed).toBe(true);
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(controller.currentSnapshot()).toMatchObject({ enabled: false, phase: "error" });
+  });
+
+  it("cancels a pending retry when the existing peer recovers", async () => {
+    vi.useFakeTimers();
+    try {
+      const track = microphoneTrack();
+      const peer = new FakePeerConnection();
+      const createPeerConnection = vi.fn(() => peer as unknown as RTCPeerConnection);
+      const controller = new BridgeIntercomSessionController({
+        onChange: vi.fn(),
+        getUserMedia: async () => microphoneStream(track),
+        createPeerConnection,
+        fetchImpl: vi.fn().mockResolvedValue({ ok: true, json: async () => ({ type: "answer", sdp: "answer" }) }),
+      });
+      await controller.enable("https://bridge/api/v1/media/intercom/vto/quality");
+      peer.connectionState = "disconnected";
+      peer.onconnectionstatechange?.();
+      expect(controller.currentSnapshot().phase).toBe("reconnecting");
+      peer.connectionState = "connected";
+      peer.onconnectionstatechange?.();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(createPeerConnection).toHaveBeenCalledOnce();
+      expect(peer.closed).toBe(false);
+      expect(controller.currentSnapshot().phase).toBe("connected");
+      await controller.disable();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    { response: { ok: false, status: 409 }, message: "The door station talk channel is busy. Close another talk session and try again." },
+    { response: { ok: false, status: 415 }, message: "This browser does not support the door station audio codec." },
+    { response: { ok: true, json: async () => ({ type: "offer", sdp: "wrong type" }) }, message: "The bridge returned an invalid microphone connection response." },
+  ])("reports a failed handshake and stops the microphone: $message", async ({ response, message }) => {
+    const track = microphoneTrack();
+    const controller = new BridgeIntercomSessionController({
+      onChange: vi.fn(),
+      getUserMedia: async () => microphoneStream(track),
+      createPeerConnection: () => new FakePeerConnection() as unknown as RTCPeerConnection,
+      fetchImpl: vi.fn().mockResolvedValue(response),
+    });
+    await controller.enable("https://bridge/api/v1/media/intercom/vto/quality");
+    expect(controller.currentSnapshot()).toMatchObject({ phase: "error", error: message });
+    expect(track.stop).toHaveBeenCalledOnce();
+  });
+
+  it("does not expose raw signaling errors in the card", async () => {
+    const track = microphoneTrack();
+    const controller = new BridgeIntercomSessionController({
+      onChange: vi.fn(),
+      getUserMedia: async () => microphoneStream(track),
+      createPeerConnection: () => new FakePeerConnection() as unknown as RTCPeerConnection,
+      fetchImpl: vi.fn().mockRejectedValue(new Error("internal transport details")),
+    });
+    await controller.enable("https://bridge/api/v1/media/intercom/vto/quality");
+    expect(controller.currentSnapshot().error).toBe("Browser microphone setup failed.");
+    expect(track.stop).toHaveBeenCalledOnce();
+  });
+
   it("stops a microphone granted after the session was disabled", async () => {
     let grant!: (stream: MediaStream) => void;
     const track = { stop: vi.fn() };
@@ -136,7 +291,10 @@ describe("BridgeIntercomSessionController", () => {
 
     await controller.enable("https://ha.example.com/bridge/api/v1/media/intercom/front_vto/quality");
 
-    expect(getUserMedia).toHaveBeenCalledWith({ audio: true });
+    expect(getUserMedia).toHaveBeenCalledWith({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+      video: false,
+    });
     expect(fetchImpl).toHaveBeenCalledWith(
       "https://ha.example.com/bridge/api/v1/media/webrtc/front_vto/quality/offer",
       expect.objectContaining({
@@ -170,8 +328,13 @@ class FakePeerConnection {
   localDescription: RTCSessionDescriptionInit | null = null;
   onconnectionstatechange: (() => void) | null = null;
   closed = false;
+  transceivers: Array<{ direction: RTCRtpTransceiverDirection; setCodecPreferences: ReturnType<typeof vi.fn> }> = [];
 
-  addTransceiver(): void {}
+  addTransceiver(_kind: string | MediaStreamTrack, options: RTCRtpTransceiverInit) {
+    const transceiver = { direction: options.direction ?? "sendrecv", setCodecPreferences: vi.fn() };
+    this.transceivers.push(transceiver);
+    return transceiver;
+  }
 
   addTrack(): void {}
 
@@ -196,4 +359,12 @@ class FakePeerConnection {
     this.closed = true;
     this.connectionState = "closed";
   }
+}
+
+function microphoneTrack() {
+  return Object.assign(new EventTarget(), { stop: vi.fn(), readyState: "live" });
+}
+
+function microphoneStream(track: ReturnType<typeof microphoneTrack>): MediaStream {
+  return { getTracks: () => [track], getAudioTracks: () => [track] } as unknown as MediaStream;
 }

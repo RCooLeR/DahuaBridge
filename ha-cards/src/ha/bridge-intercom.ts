@@ -1,4 +1,6 @@
 import type { CameraStreamViewModel } from "../domain/model";
+import { z } from "zod";
+import { acquireIntercomMicrophone, intercomMicrophoneError, preferIntercomCodecs } from "./bridge-intercom-audio";
 
 export type BridgeIntercomPhase =
   | "idle"
@@ -20,6 +22,7 @@ interface BridgeIntercomSessionOptions {
   fetchImpl?: typeof fetch;
   createPeerConnection?: (configuration?: RTCConfiguration) => RTCPeerConnection;
   getUserMedia?: (constraints: MediaStreamConstraints) => Promise<MediaStream>;
+  getAudioCapabilities?: () => RTCRtpCapabilities | null;
   setTimeoutImpl?: typeof globalThis.setTimeout;
   clearTimeoutImpl?: typeof globalThis.clearTimeout;
 }
@@ -30,6 +33,12 @@ const INITIAL_SNAPSHOT: BridgeIntercomSnapshot = {
   statusText: "Mic inactive",
   error: "",
 };
+
+class IntercomConnectionError extends Error {}
+
+function connectionErrorText(error: unknown): string {
+  return error instanceof IntercomConnectionError ? error.message : "Browser microphone setup failed.";
+}
 
 export function buildWebRtcOfferUrl(baseUrl: string | null): string | null {
   const normalizedBaseUrl = baseUrl?.trim();
@@ -71,6 +80,7 @@ export class BridgeIntercomSessionController {
   private readonly fetchImpl: typeof fetch;
   private readonly createPeerConnection: (configuration?: RTCConfiguration) => RTCPeerConnection;
   private readonly getUserMedia: ((constraints: MediaStreamConstraints) => Promise<MediaStream>) | null;
+  private readonly getAudioCapabilities: () => RTCRtpCapabilities | null;
   private readonly setTimeoutImpl: typeof globalThis.setTimeout;
   private readonly clearTimeoutImpl: typeof globalThis.clearTimeout;
   private reconnectTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
@@ -81,6 +91,8 @@ export class BridgeIntercomSessionController {
   private currentOfferUrl: string | null = null;
   private connectionVersion = 0;
   private connectionAbort: AbortController | null = null;
+  private connectionTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
+  private readonly microphoneEnded = () => this.fail("The microphone disconnected. Start talking again to reconnect it.");
   private snapshot: BridgeIntercomSnapshot = INITIAL_SNAPSHOT;
 
   constructor(options: BridgeIntercomSessionOptions) {
@@ -93,6 +105,8 @@ export class BridgeIntercomSessionController {
       options.getUserMedia ??
       globalThis.navigator?.mediaDevices?.getUserMedia?.bind(globalThis.navigator.mediaDevices) ??
       null;
+    this.getAudioCapabilities = options.getAudioCapabilities ??
+      (() => globalThis.RTCRtpSender?.getCapabilities("audio") ?? null);
     this.setTimeoutImpl = options.setTimeoutImpl ?? globalThis.setTimeout.bind(globalThis);
     this.clearTimeoutImpl = options.clearTimeoutImpl ?? globalThis.clearTimeout.bind(globalThis);
   }
@@ -104,12 +118,7 @@ export class BridgeIntercomSessionController {
   async enable(offerUrl: string): Promise<void> {
     const normalizedOfferUrl = buildWebRtcOfferUrl(offerUrl);
     if (!normalizedOfferUrl) {
-      this.publish({
-        enabled: false,
-        phase: "error",
-        statusText: "Mic unavailable",
-        error: "Bridge intercom offer URL is unavailable for this VTO.",
-      });
+      this.fail("Bridge intercom offer URL is unavailable for this VTO.");
       return;
     }
 
@@ -122,17 +131,7 @@ export class BridgeIntercomSessionController {
     } catch (error) {
       // An old permission/offer rejection must not close a newer microphone session.
       if (version !== this.connectionVersion || !this.desiredEnabled) return;
-      this.desiredEnabled = false;
-      this.currentOfferUrl = null;
-      this.clearReconnectTimer();
-      this.closePeer();
-      this.stopMicStream();
-      this.publish({
-        enabled: false,
-        phase: "error",
-        statusText: "Mic unavailable",
-        error: error instanceof Error ? error.message : "Browser microphone setup failed.",
-      });
+      this.fail(connectionErrorText(error));
     }
   }
 
@@ -170,29 +169,63 @@ export class BridgeIntercomSessionController {
       this.handleConnectionStateChange(peer);
     };
     peer.addTransceiver("video", { direction: "recvonly" });
+    // Keep preview audio separate: its codec may be Opus while the VTO talk
+    // channel needs G.711 in the opposite direction.
     peer.addTransceiver("audio", { direction: "recvonly" });
+    // Permission prompts cannot be closed by script, but a held prompt must not
+    // leave an enabled session forever. A late grant is stopped below.
+    this.connectionTimer = this.setTimeoutImpl(() => {
+      if (this.isCurrentConnection(version, peer)) {
+        this.fail("Microphone connection negotiation timed out.");
+      }
+    }, 30_000);
 
     if (!this.getUserMedia) {
-      throw new Error("Browser microphone capture is not available in this browser.");
+      if (globalThis.isSecureContext === false) {
+        throw new IntercomConnectionError("Microphone access requires HTTPS. Open Home Assistant through a secure address.");
+      }
+      throw new IntercomConnectionError("Browser microphone capture is not available in this browser.");
     }
     if (!this.micStream) {
       // Permission prompts cannot be aborted. Keep the grant local until this
       // connection still owns it, otherwise stop every newly acquired track.
-      const acquired = await this.getUserMedia({ audio: true });
+      let acquired: MediaStream;
+      try {
+        acquired = await acquireIntercomMicrophone(this.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+          video: false,
+        }), controller.signal);
+      } catch (error) {
+        throw new IntercomConnectionError(intercomMicrophoneError(error));
+      }
       if (!this.isCurrentConnection(version, peer)) {
         for (const track of acquired.getTracks()) track.stop();
         peer.close();
         return;
       }
       this.micStream = acquired;
+      for (const track of acquired.getAudioTracks()) {
+        track.addEventListener?.("ended", this.microphoneEnded);
+      }
     }
     if (!this.isCurrentConnection(version, peer)) {
       peer.close();
       return;
     }
 
-    for (const track of this.micStream.getAudioTracks()) {
-      peer.addTrack(track, this.micStream);
+    const microphone = this.micStream.getAudioTracks()[0];
+    if (!microphone || microphone.readyState === "ended") {
+      throw new IntercomConnectionError("No microphone is available.");
+    }
+    const audio = peer.addTransceiver(microphone, {
+      direction: "sendonly",
+      streams: [this.micStream],
+    });
+    const capabilities = this.getAudioCapabilities();
+    if (capabilities?.codecs.length && audio.setCodecPreferences) {
+      const codecs = preferIntercomCodecs(capabilities.codecs);
+      if (!codecs.length) throw new IntercomConnectionError("This browser does not support the door station audio codec.");
+      audio.setCodecPreferences(codecs);
     }
 
     this.publish({
@@ -228,10 +261,16 @@ export class BridgeIntercomSessionController {
     });
     if (!this.isCurrentConnection(version, peer)) return;
     if (!response.ok) {
-      throw new Error(await response.text());
+      throw new IntercomConnectionError(response.status === 409
+        ? "The door station talk channel is busy. Close another talk session and try again."
+        : response.status === 415
+        ? "This browser does not support the door station audio codec."
+        : "The bridge could not start the talk channel.");
     }
 
-    const answer = (await response.json()) as RTCSessionDescriptionInit;
+    const result = intercomAnswerSchema.safeParse(await response.json());
+    if (!result.success) throw new IntercomConnectionError("The bridge returned an invalid microphone connection response.");
+    const answer: RTCSessionDescriptionInit = result.data;
     if (!this.isCurrentConnection(version, peer)) {
       peer.close();
       return;
@@ -259,6 +298,8 @@ export class BridgeIntercomSessionController {
 
     switch (peer.connectionState) {
       case "connected":
+        this.clearReconnectTimer();
+        this.clearConnectionTimer();
         this.reconnectAttempts = 0;
         this.publish({
           enabled: true,
@@ -325,7 +366,7 @@ export class BridgeIntercomSessionController {
           enabled: true,
           phase: "reconnecting",
           statusText: "Retrying mic",
-          error: error instanceof Error ? error.message : String(error),
+          error: connectionErrorText(error),
         });
         this.scheduleReconnect(reason);
       });
@@ -350,6 +391,7 @@ export class BridgeIntercomSessionController {
   }
 
   private closePeer(): void {
+    this.clearConnectionTimer();
     this.connectionAbort?.abort();
     this.connectionAbort = null;
     if (!this.peer) {
@@ -370,6 +412,7 @@ export class BridgeIntercomSessionController {
       return;
     }
     for (const track of this.micStream.getTracks()) {
+      track.removeEventListener?.("ended", this.microphoneEnded);
       track.stop();
     }
     this.micStream = null;
@@ -379,7 +422,28 @@ export class BridgeIntercomSessionController {
     this.snapshot = snapshot;
     this.options.onChange(snapshot);
   }
+
+  private clearConnectionTimer(): void {
+    if (this.connectionTimer === null) return;
+    this.clearTimeoutImpl(this.connectionTimer);
+    this.connectionTimer = null;
+  }
+
+  private fail(error: string): void {
+    this.desiredEnabled = false;
+    this.currentOfferUrl = null;
+    this.connectionVersion += 1;
+    this.clearReconnectTimer();
+    this.closePeer();
+    this.stopMicStream();
+    this.publish({ enabled: false, phase: "error", statusText: "Mic unavailable", error });
+  }
 }
+
+const intercomAnswerSchema = z.object({
+  type: z.literal("answer"),
+  sdp: z.string().min(1).max(1_048_576),
+});
 
 function normalizeOfferPath(pathOrUrl: string): string {
   const trimmed = pathOrUrl.trim();
@@ -423,7 +487,7 @@ async function waitForIceComplete(peer: RTCPeerConnection, signal: AbortSignal):
     };
     const timer = globalThis.setTimeout(() => {
       cleanup();
-      reject(new Error("Microphone connection negotiation timed out."));
+      reject(new IntercomConnectionError("Microphone connection negotiation timed out."));
     }, 15_000);
     peer.addEventListener("icegatheringstatechange", onChange);
     signal.addEventListener("abort", onAbort, { once: true });

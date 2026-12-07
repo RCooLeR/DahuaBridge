@@ -198,6 +198,7 @@ type Profile struct {
 	Name                     string `json:"name"`
 	StreamURL                string `json:"stream_url"`
 	LiveRelayURL             string `json:"-"` // Internal shared input for live FFmpeg consumers.
+	NativeTalkURL            string `json:"-"` // Private VTO backchannel, never the shared viewing relay.
 	RecorderStreamURL        string `json:"recorder_stream_url,omitempty"`
 	AlternativeStreamURL     string `json:"-"`
 	LocalMJPEGURL            string `json:"local_mjpeg_url,omitempty"`
@@ -317,6 +318,16 @@ func BuildCatalog(input CatalogInput) []Entry {
 				AudioCodec:         audioCodec,
 				RecommendedProfile: recommended,
 				Profiles:           buildProfiles(deviceCfg, 1, input.IncludeCredentials, recommended, input.Config.HomeAssistant.PublicBaseURL, result.Root.ID, input.Config.Media, mainCodec, mainResolution, subCodec, subResolution, audioCodec),
+			}
+			if input.IncludeCredentials {
+				// Some VTO firmware authenticates talk through its separate ONVIF user.
+				talkConfig := deviceCfg
+				talkConfig.Username = deviceCfg.ONVIFUsernameValue()
+				talkConfig.Password = deviceCfg.ONVIFPasswordValue()
+				for name, profile := range entry.Profiles {
+					profile.NativeTalkURL = buildRTSPURL(talkConfig, 1, profile.Subtype, true)
+					entry.Profiles[name] = profile
+				}
 			}
 			entry.Features = buildVTOFeatures(entry.Intercom)
 			entries = append(entries, entry)

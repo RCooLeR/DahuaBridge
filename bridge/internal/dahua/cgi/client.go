@@ -3,7 +3,6 @@ package cgi
 import (
 	"bytes"
 	"context"
-	"crypto/md5"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -32,9 +31,10 @@ type Client struct {
 	metrics  *metrics.Registry
 	logger   zerolog.Logger
 
-	mu        sync.Mutex
-	challenge map[string]string
-	nonceSeq  int
+	mu                 sync.Mutex
+	challenge          map[string]string
+	nonceSeq           int
+	preferredAlgorithm string
 }
 
 func New(cfg config.DeviceConfig, metricsRegistry *metrics.Registry, loggers ...zerolog.Logger) *Client {
@@ -64,6 +64,7 @@ func (c *Client) UpdateConfig(cfg config.DeviceConfig) {
 	c.stream = newStreamClient(cfg)
 	c.challenge = nil
 	c.nonceSeq = 0
+	c.preferredAlgorithm = ""
 }
 
 func (c *Client) GetText(ctx context.Context, path string, query url.Values) (string, error) {
@@ -179,47 +180,64 @@ func (c *Client) do(req *http.Request, client *http.Client) (*http.Response, err
 }
 
 func (c *Client) doWithDigest(req *http.Request, client *http.Client) (*http.Response, error) {
-	req1 := req.Clone(req.Context())
-
-	if auth := c.authorizationHeader(req1); auth != "" {
-		req1.Header.Set("Authorization", auth)
-		resp, err := client.Do(req1)
-		if err == nil && resp.StatusCode != http.StatusUnauthorized {
-			if shouldRetryDigestChallenge(resp) {
-				resp.Body.Close()
-			} else {
-				return resp, nil
-			}
+	// VTO firmware can use single-use nonces and offer an algorithm it rejects.
+	// Only explicit authentication failures are retried, never transport errors.
+	tried := make(map[string]bool)
+	fresh := false
+	for attempt := 0; attempt < 8; attempt++ {
+		next := req.Clone(req.Context())
+		auth := c.authorizationHeader(next)
+		algorithm := digestAlgorithm(parseDigestChallenge(auth))
+		if auth != "" {
+			next.Header.Set("Authorization", auth)
+		} else {
+			next.Header.Del("Authorization")
 		}
+		resp, err := client.Do(next)
 		if err != nil {
 			return nil, err
 		}
-		if resp != nil {
-			resp.Body.Close()
+		if resp.StatusCode != http.StatusUnauthorized {
+			if auth != "" && shouldRetryDigestChallenge(resp) {
+				resp.Body.Close()
+				c.setChallenge(nil)
+				fresh = false
+				continue
+			}
+			if auth != "" && resp.StatusCode >= 200 && resp.StatusCode < 300 {
+				c.mu.Lock()
+				c.preferredAlgorithm = algorithm
+				c.mu.Unlock()
+			}
+			return resp, nil
 		}
+		challenges := parseDigestChallenges(resp.Header.Values("WWW-Authenticate"))
+		resp.Body.Close()
+		stale := false
+		for _, challenge := range challenges {
+			stale = stale || strings.EqualFold(challenge["stale"], "true")
+		}
+		if auth != "" && fresh && !stale {
+			tried[algorithm] = true
+		}
+		if len(challenges) == 0 && auth != "" {
+			// Some firmware rejects an algorithm with a bare 401. Fetch fresh
+			// challenges without Authorization, then try the remaining algorithm.
+			c.setChallenge(nil)
+			fresh = false
+			continue
+		}
+		c.mu.Lock()
+		preferred := c.preferredAlgorithm
+		c.mu.Unlock()
+		challenge := selectDigestChallenge(challenges, tried, preferred)
+		if challenge == nil {
+			return nil, fmt.Errorf("digest authentication rejected or no supported challenge")
+		}
+		c.setChallenge(challenge)
+		fresh = true
 	}
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-
-	if resp.StatusCode != http.StatusUnauthorized {
-		return resp, nil
-	}
-
-	challenge := parseDigestChallenge(resp.Header.Get("WWW-Authenticate"))
-	resp.Body.Close()
-	if len(challenge) == 0 {
-		return nil, fmt.Errorf("digest challenge not found")
-	}
-
-	c.setChallenge(challenge)
-
-	req2 := req.Clone(req.Context())
-	req2.Header.Set("Authorization", c.authorizationHeader(req2))
-
-	return client.Do(req2)
+	return nil, fmt.Errorf("digest authentication retry limit exceeded")
 }
 
 func (c *Client) logHTTPRequest(req *http.Request, resp *http.Response, err error, duration time.Duration) {
@@ -339,9 +357,10 @@ func (c *Client) authorizationHeader(req *http.Request) string {
 	realm := c.challenge["realm"]
 	nonce := c.challenge["nonce"]
 	opaque := c.challenge["opaque"]
-	algorithm := c.challenge["algorithm"]
-	if algorithm == "" {
-		algorithm = "MD5"
+	algorithm := digestAlgorithm(c.challenge)
+	hash := digestHasher(algorithm)
+	if hash == nil || (c.challenge["qop"] != "" && pickQOP(c.challenge["qop"]) == "") {
+		return ""
 	}
 
 	qop := pickQOP(c.challenge["qop"])
@@ -349,35 +368,40 @@ func (c *Client) authorizationHeader(req *http.Request) string {
 	cnonce := randomNonceHex()
 	nc := fmt.Sprintf("%08x", c.nonceSeq)
 
-	ha1 := md5Hex(fmt.Sprintf("%s:%s:%s", c.username, realm, c.password))
-	ha2 := md5Hex(fmt.Sprintf("%s:%s", req.Method, uri))
+	ha1 := hash(fmt.Sprintf("%s:%s:%s", c.username, realm, c.password))
+	if strings.HasSuffix(algorithm, "-SESS") {
+		ha1 = hash(fmt.Sprintf("%s:%s:%s", ha1, nonce, cnonce))
+	}
+	ha2 := hash(fmt.Sprintf("%s:%s", req.Method, uri))
 
 	var response string
 	if qop != "" {
-		response = md5Hex(fmt.Sprintf("%s:%s:%s:%s:%s:%s", ha1, nonce, nc, cnonce, qop, ha2))
+		response = hash(fmt.Sprintf("%s:%s:%s:%s:%s:%s", ha1, nonce, nc, cnonce, qop, ha2))
 	} else {
-		response = md5Hex(fmt.Sprintf("%s:%s:%s", ha1, nonce, ha2))
+		response = hash(fmt.Sprintf("%s:%s:%s", ha1, nonce, ha2))
 	}
 
 	parts := []string{
-		fmt.Sprintf(`Digest username="%s"`, c.username),
-		fmt.Sprintf(`realm="%s"`, realm),
-		fmt.Sprintf(`nonce="%s"`, nonce),
-		fmt.Sprintf(`uri="%s"`, uri),
-		fmt.Sprintf(`response="%s"`, response),
+		"Digest username=" + quoteDigest(c.username),
+		"realm=" + quoteDigest(realm),
+		"nonce=" + quoteDigest(nonce),
+		"uri=" + quoteDigest(uri),
+		"response=" + quoteDigest(response),
 		fmt.Sprintf(`algorithm=%s`, algorithm),
 	}
 
 	if opaque != "" {
-		parts = append(parts, fmt.Sprintf(`opaque="%s"`, opaque))
+		parts = append(parts, "opaque="+quoteDigest(opaque))
 	}
 
 	if qop != "" {
 		parts = append(parts,
 			fmt.Sprintf("qop=%s", qop),
 			fmt.Sprintf("nc=%s", nc),
-			fmt.Sprintf(`cnonce="%s"`, cnonce),
+			"cnonce="+quoteDigest(cnonce),
 		)
+	} else if strings.HasSuffix(algorithm, "-SESS") {
+		parts = append(parts, "cnonce="+quoteDigest(cnonce))
 	}
 
 	return strings.Join(parts, ", ")
@@ -399,34 +423,32 @@ func newHTTPClient(cfg config.DeviceConfig) *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = dahuatransport.LegacyTLSConfig(cfg.InsecureSkipTLS)
 	return &http.Client{
-		Transport: transport,
-		Timeout:   cfg.RequestTimeout,
+		Transport:     transport,
+		Timeout:       cfg.RequestTimeout,
+		CheckRedirect: allowCGIHTTPSUpgrade,
 	}
 }
 
 func newStreamClient(cfg config.DeviceConfig) *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = dahuatransport.LegacyTLSConfig(cfg.InsecureSkipTLS)
-	return &http.Client{Transport: transport}
+	return &http.Client{Transport: transport, CheckRedirect: allowCGIHTTPSUpgrade}
 }
 
-func parseDigestChallenge(header string) map[string]string {
-	header = strings.TrimSpace(header)
-	if !strings.HasPrefix(strings.ToLower(header), "digest ") {
-		return nil
+func allowCGIHTTPSUpgrade(req *http.Request, via []*http.Request) error {
+	// Some VTOs redirect CGI from HTTP to HTTPS. Keep the exact command and
+	// device identity, while retaining the configured certificate policy.
+	if len(via) == 0 || len(via) > 3 {
+		return http.ErrUseLastResponse
 	}
-
-	header = strings.TrimSpace(header[len("Digest "):])
-	result := make(map[string]string)
-	for part := range strings.SplitSeq(header, ",") {
-		key, value, ok := strings.Cut(strings.TrimSpace(part), "=")
-		if !ok {
-			continue
-		}
-		result[strings.TrimSpace(key)] = strings.Trim(strings.TrimSpace(value), `"`)
+	initial := via[0].URL
+	if initial.Scheme != "http" || req.URL.Scheme != "https" ||
+		!strings.EqualFold(initial.Hostname(), req.URL.Hostname()) ||
+		req.URL.User != nil || initial.User != nil ||
+		req.URL.RequestURI() != initial.RequestURI() {
+		return http.ErrUseLastResponse
 	}
-
-	return result
+	return nil
 }
 
 func pickQOP(value string) string {
@@ -437,15 +459,10 @@ func pickQOP(value string) string {
 		}
 	}
 
-	return strings.TrimSpace(value)
+	return ""
 }
 
 func randomNonceHex() string {
 	nonce := uuid.NewV4()
 	return hex.EncodeToString(nonce[:])
-}
-
-func md5Hex(value string) string {
-	sum := md5.Sum([]byte(value))
-	return hex.EncodeToString(sum[:])
 }

@@ -86,6 +86,16 @@ Both operations return the current settings with status 200. Updates use the adm
 - `GET /api/v1/media/hls/{streamID}/{profile}/index.m3u8`: HLS playlist.
 - `GET /api/v1/media/webrtc/{streamID}/{profile}`: WebRTC helper page.
 - `POST /api/v1/media/webrtc/{streamID}/{profile}/offer`: WebRTC SDP answer.
+
+For VTO offers containing microphone audio, this also opens the native RTSP talk
+channel. Receive-only offers leave the talk channel free. Errors use JSON `code`:
+`intercom_busy` (409), `intercom_codec_unsupported` (415), or
+`intercom_unavailable` (502). See [VTO browser talk](vto-talk.md).
+
+- `POST /api/v1/vto/{deviceID}/intercom/test-tone`: sends a fixed three-second
+  600 Hz test tone to the VTO speaker. Shares talk ownership with microphone
+  sessions; returns 409 if another session owns the channel. It does not answer
+  a call or operate the lock.
 - `GET /api/v1/media/workers`: current media worker state.
 
 The only published profile names are `quality` and `stable`. Legacy aliases are accepted and normalized.

@@ -322,6 +322,9 @@ func (c *controller) registerMediaRoutes(router chi.Router) {
 
 		answer, err := c.media.WebRTCAnswer(offerCtx, chi.URLParam(r, "streamID"), chi.URLParam(r, "profile"), offer)
 		if err != nil {
+			if writeIntercomError(w, err) {
+				return
+			}
 			if errors.Is(err, mediaapi.ErrWorkerLimitReached) {
 				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
 				return

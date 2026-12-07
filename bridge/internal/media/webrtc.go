@@ -47,6 +47,9 @@ type webrtcSession struct {
 	uplinkTargetCount      int
 	uplinkForwardedPackets uint64
 	uplinkForwardErrors    uint64
+	wantsNativeTalk        bool
+	nativeTalk             *vtoBackchannel
+	nativeTalkReceiving    bool
 }
 
 type uplinkForwarder struct {
@@ -63,15 +66,26 @@ func (m *Manager) WebRTCAnswer(ctx context.Context, streamID string, profileName
 	if err != nil {
 		return WebRTCSessionDescription{}, err
 	}
+	talkMIDs, err := sendingAudioMIDs(offer.SDP)
+	if err != nil {
+		return WebRTCSessionDescription{}, err
+	}
+	wantsNativeTalk := profile.NativeTalkURL != "" && len(talkMIDs) > 0
+	if wantsNativeTalk {
+		if err := validateTalkOffer(offer.SDP, talkMIDs); err != nil {
+			return WebRTCSessionDescription{}, err
+		}
+	}
 
 	key := entry.ID + ":" + resolvedProfileName + ":webrtc:" + uuid.NewV7().String()
 	sessionCtx, cancel := context.WithCancel(m.context())
 	session := &webrtcSession{
-		key:         key,
-		streamID:    entry.ID,
-		profileName: resolvedProfileName,
-		profile:     profile,
-		parent:      m,
+		key:             key,
+		streamID:        entry.ID,
+		profileName:     resolvedProfileName,
+		profile:         profile,
+		wantsNativeTalk: wantsNativeTalk,
+		parent:          m,
 		logger: m.logger.With().
 			Str("stream_id", entry.ID).
 			Str("profile", resolvedProfileName).
@@ -87,6 +101,15 @@ func (m *Manager) WebRTCAnswer(ctx context.Context, streamID string, profileName
 		m.mu.Unlock()
 		cancel()
 		return WebRTCSessionDescription{}, ErrManagerClosed
+	}
+	if wantsNativeTalk {
+		for _, existing := range m.webrtcPeers {
+			if existing.streamID == entry.ID && existing.wantsNativeTalk && existing.ctx.Err() == nil {
+				m.mu.Unlock()
+				cancel()
+				return WebRTCSessionDescription{}, ErrIntercomBusy
+			}
+		}
 	}
 	if profile.MediaGeneration != m.streamGenerations[entry.ID] {
 		m.mu.Unlock()
@@ -106,7 +129,7 @@ func (m *Manager) WebRTCAnswer(ctx context.Context, streamID string, profileName
 	m.wg.Add(1)
 	defer m.wg.Done()
 	m.setMediaWorkerCountLocked()
-	m.logWorkerInventoryLocked("added", session.status())
+	m.logWorkerInventoryLocked("added", session.status(m.intercomUplinkEnabledLocked(session.streamID)))
 	if m.metrics != nil {
 		m.metrics.SetMediaViewers(entry.ID, resolvedProfileName, 1)
 	}
@@ -132,6 +155,24 @@ func (s *webrtcSession) start(ctx context.Context, offer WebRTCSessionDescriptio
 	remoteDescription, err := toPionSessionDescription(offer)
 	if err != nil {
 		return WebRTCSessionDescription{}, err
+	}
+	if s.wantsNativeTalk {
+		if preparer, ok := s.parent.resolver.(interface {
+			PrepareNativeTalk(context.Context, string) error
+		}); ok {
+			if err := preparer.PrepareNativeTalk(ctx, s.streamID); err != nil {
+				return WebRTCSessionDescription{}, fmt.Errorf("%w: codec preparation failed", ErrIntercomUnavailable)
+			}
+		}
+		talk, err := openVTOBackchannel(s.ctx, ctx, s.profile.NativeTalkURL)
+		if err != nil {
+			return WebRTCSessionDescription{}, err
+		}
+		s.nativeTalk = talk
+		if !s.parent.runTask(func() { <-s.ctx.Done(); talk.close() }) {
+			talk.close()
+			return WebRTCSessionDescription{}, ErrManagerClosed
+		}
 	}
 
 	videoConn, err := listenLocalRTP()
@@ -185,6 +226,15 @@ func (s *webrtcSession) start(ctx context.Context, offer WebRTCSessionDescriptio
 		}
 
 		s.mu.Lock()
+		if s.nativeTalk != nil {
+			if s.nativeTalkReceiving {
+				s.mu.Unlock()
+				s.setError(ErrIntercomBusy)
+				s.cancel()
+				return
+			}
+			s.nativeTalkReceiving = true
+		}
 		s.uplinkActive = true
 		s.uplinkCodec = strings.TrimSpace(track.Codec().MimeType)
 		s.mu.Unlock()
@@ -200,6 +250,17 @@ func (s *webrtcSession) start(ctx context.Context, offer WebRTCSessionDescriptio
 			_ = audioConn.Close()
 		}
 		return WebRTCSessionDescription{}, fmt.Errorf("set remote description: %w", err)
+	}
+	if s.nativeTalk != nil {
+		mids, _ := sendingAudioMIDs(offer.SDP)
+		if err := preferTalkCodecs(peerConnection, mids); err != nil {
+			_ = peerConnection.Close()
+			_ = videoConn.Close()
+			if audioConn != nil {
+				_ = audioConn.Close()
+			}
+			return WebRTCSessionDescription{}, err
+		}
 	}
 
 	answer, err := peerConnection.CreateAnswer(nil)
@@ -681,7 +742,33 @@ func (s *webrtcSession) receiveIncomingAudio(track *webrtc.TrackRemote) {
 
 	s.mu.Lock()
 	s.uplinkTargetCount = len(forwarders)
+	if s.nativeTalk != nil {
+		s.uplinkTargetCount++
+	}
 	s.mu.Unlock()
+	if s.nativeTalk != nil {
+		// A microphone track ending must release the exclusive device channel,
+		// even if the browser keeps its preview peer connection alive.
+		defer s.cancel()
+		if !isTalkCodec(track.Codec().MimeType, track.Codec().ClockRate, track.Codec().Channels) {
+			s.setError(ErrIntercomCodecUnsupported)
+			s.cancel()
+			return
+		}
+		s.parent.runTask(func() {
+			if err := s.nativeTalk.run(s.ctx, func() {
+				s.mu.Lock()
+				s.uplinkForwardedPackets++
+				s.mu.Unlock()
+			}); err != nil && s.ctx.Err() == nil {
+				s.mu.Lock()
+				s.uplinkForwardErrors++
+				s.mu.Unlock()
+				s.setError(err)
+				s.cancel()
+			}
+		})
+	}
 
 	for {
 		if s.ctx.Err() != nil {
@@ -707,6 +794,9 @@ func (s *webrtcSession) receiveIncomingAudio(track *webrtc.TrackRemote) {
 		s.uplinkPackets++
 		s.mu.Unlock()
 		s.forwardIncomingAudioPacket(forwarders, packet)
+		if s.nativeTalk != nil {
+			s.nativeTalk.feed(packet.Payload, track.Codec().MimeType)
+		}
 		s.touch()
 	}
 }
@@ -813,7 +903,7 @@ func (s *webrtcSession) setError(err error) {
 	s.logger.Error().Err(err).Msg("webrtc session error")
 }
 
-func (s *webrtcSession) status() WorkerStatus {
+func (s *webrtcSession) status(externalUplinkEnabled bool) WorkerStatus {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -856,7 +946,7 @@ func (s *webrtcSession) status() WorkerStatus {
 	status.UplinkActive = s.uplinkActive
 	status.UplinkPackets = s.uplinkPackets
 	status.UplinkCodec = s.uplinkCodec
-	status.ExternalUplinkEnabled = s.parent.IntercomUplinkEnabled(s.streamID)
+	status.ExternalUplinkEnabled = externalUplinkEnabled
 	status.UplinkTargetCount = s.uplinkTargetCount
 	status.UplinkForwardedPackets = s.uplinkForwardedPackets
 	status.UplinkForwardErrors = s.uplinkForwardErrors

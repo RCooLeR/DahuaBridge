@@ -797,7 +797,7 @@ func renderVTOIntercomPage(entry streams.Entry, profileName string, profile stre
     <section class="hero">
       <div class="eyebrow">Bridge VTO Intercom</div>
       <h1>%s</h1>
-      <p class="subtle">This page combines low-latency WebRTC playback, live call-state refresh, answer and hangup controls, and door actions for a Dahua VTO. It can also send browser microphone audio up to the bridge session and, when configured, export that incoming RTP to external bridge-side targets. That uplink is still not directly connected through to VTO talkback.</p>
+      <p class="subtle">Live video, call controls and browser microphone talk for a Dahua VTO. Talking opens the device's RTSP backchannel; ordinary viewing leaves it free. Microphone access requires HTTPS or localhost. A connected session confirms transport, not that sound is audible at the door.</p>
     </section>
     <section class="layout">
       <article class="panel">
@@ -816,6 +816,7 @@ func renderVTOIntercomPage(entry streams.Entry, profileName string, profile stre
                 %s
                 <button id="hangup-button" class="action-button danger" type="button">Hang Up Call</button>
                 <button id="mic-button" class="action-button" type="button">Enable Microphone</button>
+                <button id="test-tone-button" class="action-button secondary" type="button">Play Test Tone (3 s)</button>
                 <button id="reset-button" class="action-button secondary" type="button">Reset Bridge Session</button>
                 %s
               </div>
@@ -856,6 +857,7 @@ func renderVTOIntercomPage(entry streams.Entry, profileName string, profile stre
     const answerButton = document.getElementById('answer-button');
     const hangupButton = document.getElementById('hangup-button');
     const micButton = document.getElementById('mic-button');
+    const testToneButton = document.getElementById('test-tone-button');
     const resetButton = document.getElementById('reset-button');
     const lockButtons = Array.from(document.querySelectorAll('[data-lock-index]'));
     const offerURL = %q;
@@ -873,7 +875,17 @@ func renderVTOIntercomPage(entry streams.Entry, profileName string, profile stre
     let reconnectAttempts = 0;
     let micStream = null;
     let micEnabled = false;
+    let mediaAbort = null;
     const exportButton = document.getElementById('export-button');
+
+    function stopMicrophone() {
+      if (micStream) {
+        for (const track of micStream.getTracks()) track.stop();
+      }
+      micStream = null;
+      micEnabled = false;
+      micButton.textContent = 'Enable Microphone';
+    }
 
     function setToast(message, isError) {
       actionToast.textContent = message;
@@ -895,6 +907,10 @@ func renderVTOIntercomPage(entry streams.Entry, profileName string, profile stre
     }
 
     function closePeer() {
+      if (mediaAbort) {
+        mediaAbort.abort();
+        mediaAbort = null;
+      }
       if (!peer) {
         return;
       }
@@ -1051,17 +1067,50 @@ func renderVTOIntercomPage(entry streams.Entry, profileName string, profile stre
 
       const pc = new RTCPeerConnection({ iceServers });
       peer = pc;
+      const controller = new AbortController();
+      mediaAbort = controller;
+      const deadline = setTimeout(() => controller.abort(), 30000);
+      try {
       const stream = new MediaStream();
       video.srcObject = stream;
 
       pc.addTransceiver('video', { direction: 'recvonly' });
       pc.addTransceiver('audio', { direction: 'recvonly' });
       if (withMicrophone) {
-        if (!micStream) {
-          micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          throw new Error('Microphone requires HTTPS or localhost and browser permission.');
         }
+        if (!micStream) {
+          const pending = navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+          const acquired = await new Promise((resolve, reject) => {
+            const onAbort = () => reject(new Error('Microphone setup was cancelled or timed out.'));
+            controller.signal.addEventListener('abort', onAbort, { once: true });
+            pending.then(granted => {
+              controller.signal.removeEventListener('abort', onAbort);
+              if (controller.signal.aborted) {
+                for (const track of granted.getTracks()) track.stop();
+              } else {
+                resolve(granted);
+              }
+            }, error => {
+              controller.signal.removeEventListener('abort', onAbort);
+              reject(error);
+            });
+          });
+          if (peer !== pc) {
+            for (const track of acquired.getTracks()) track.stop();
+            return false;
+          }
+          micStream = acquired;
+        }
+        const codecs = (RTCRtpSender.getCapabilities('audio')?.codecs || []).filter(codec => /^audio\/(PCMA|PCMU)$/i.test(codec.mimeType) && codec.clockRate === 8000);
+        if (codecs.length === 0) {
+          throw new Error('This browser does not support G.711 microphone audio.');
+        }
+        if (micStream.getAudioTracks().length === 0) throw new Error('No microphone is available.');
         for (const track of micStream.getAudioTracks()) {
-          pc.addTrack(track, micStream);
+          const sender = pc.addTransceiver(track, { direction: 'sendonly', streams: [micStream] });
+          sender.setCodecPreferences(codecs);
         }
       }
       pc.ontrack = event => {
@@ -1078,6 +1127,7 @@ func renderVTOIntercomPage(entry streams.Entry, profileName string, profile stre
         }
         switch (pc.connectionState) {
         case 'connected':
+          clearReconnectTimer();
           reconnectAttempts = 0;
           webrtcStatus.textContent = 'Connected';
           return;
@@ -1103,37 +1153,70 @@ func renderVTOIntercomPage(entry streams.Entry, profileName string, profile stre
       };
 
       const offer = await pc.createOffer();
+      if (peer !== pc) return false;
       await pc.setLocalDescription(offer);
       if (pc.iceGatheringState !== 'complete') {
-        await new Promise(resolve => {
+        await new Promise((resolve, reject) => {
+          const cleanup = () => {
+            clearTimeout(timer);
+            pc.removeEventListener('icegatheringstatechange', onChange);
+            controller.signal.removeEventListener('abort', onAbort);
+          };
+          const onAbort = () => {
+            cleanup();
+            reject(new Error('Media negotiation cancelled or timed out.'));
+          };
+          const timer = setTimeout(() => {
+            cleanup();
+            reject(new Error('Media negotiation timed out.'));
+          }, 15000);
           const onChange = () => {
             if (pc.iceGatheringState === 'complete') {
-              pc.removeEventListener('icegatheringstatechange', onChange);
+              cleanup();
               resolve();
             }
           };
           pc.addEventListener('icegatheringstatechange', onChange);
+          controller.signal.addEventListener('abort', onAbort, { once: true });
+          if (controller.signal.aborted) onAbort();
         });
       }
+
+      if (peer !== pc) return false;
 
       const response = await bridgeFetch(offerURL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(pc.localDescription),
+        signal: controller.signal,
       });
+      if (peer !== pc) return false;
       if (!response.ok) {
-        closePeer();
-        throw new Error(await response.text());
+        throw new Error(response.status === 409 ? 'VTO talk channel is busy. Close the other talk session and try again.' : response.status === 415 ? 'VTO talk audio codec is unsupported.' : 'VTO media connection failed.');
       }
       const answer = await response.json();
+      if (peer !== pc) return false;
+      if (!answer || answer.type !== 'answer' || typeof answer.sdp !== 'string' || !answer.sdp.trim()) {
+        throw new Error('Bridge returned an invalid media answer.');
+      }
       await pc.setRemoteDescription(answer);
+      if (peer !== pc) return false;
       video.play().catch(() => {
         webrtcStatus.textContent = 'Ready - press play if autoplay was blocked';
       });
       if (webrtcStatus.textContent === 'Connected') {
-        return;
+        return true;
       }
       webrtcStatus.textContent = 'Waiting for media...';
+      return true;
+      } catch (error) {
+        if (peer !== pc) return false;
+        if (withMicrophone) stopMicrophone();
+        closePeer();
+        throw error;
+      } finally {
+        clearTimeout(deadline);
+      }
     }
 
     async function toggleMicrophone() {
@@ -1141,13 +1224,8 @@ func renderVTOIntercomPage(entry streams.Entry, profileName string, profile stre
       micButton.disabled = true;
       setToast('');
       try {
-        if (!nextEnabled && micStream) {
-          for (const track of micStream.getTracks()) {
-            track.stop();
-          }
-          micStream = null;
-        }
-        await connectMedia(nextEnabled, true);
+        if (!nextEnabled) stopMicrophone();
+        if (!await connectMedia(nextEnabled, true)) return;
         micEnabled = nextEnabled;
         micButton.textContent = micEnabled ? 'Disable Microphone' : 'Enable Microphone';
         document.getElementById('mic-state').textContent = micEnabled ? 'browser armed' : 'inactive';
@@ -1158,9 +1236,6 @@ func renderVTOIntercomPage(entry streams.Entry, profileName string, profile stre
           setToast('Browser microphone uplink is now disconnected.', false);
         }
       } catch (error) {
-        if (!nextEnabled) {
-          micStream = null;
-        }
         setToast('Microphone setup failed: ' + (error.message || String(error)), true);
       } finally {
         micButton.disabled = false;
@@ -1177,6 +1252,9 @@ func renderVTOIntercomPage(entry streams.Entry, profileName string, profile stre
     });
     micButton.addEventListener('click', () => {
       toggleMicrophone();
+    });
+    testToneButton.addEventListener('click', () => {
+      postAction(intercomStatusURL.replace(/\/status$/, '/test-tone'), testToneButton, 'Test tone sent. Confirm it was audible at the door.');
     });
     resetButton.addEventListener('click', () => {
       resetBridgeSession();
@@ -1196,6 +1274,7 @@ func renderVTOIntercomPage(entry streams.Entry, profileName string, profile stre
     window.addEventListener('beforeunload', () => {
       clearReconnectTimer();
       closePeer();
+      stopMicrophone();
     });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {

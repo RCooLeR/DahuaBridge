@@ -640,6 +640,18 @@ func (r *runtimeServices) GetStream(streamID string, profileName string, include
 	return streams.Entry{}, streams.Profile{}, false
 }
 
+// PrepareNativeTalk applies the device's explicitly enabled talk codec policy.
+// Preview requests never call this method.
+func (r *runtimeServices) PrepareNativeTalk(ctx context.Context, streamID string) error {
+	r.mu.RLock()
+	provider := r.vtoSnapshots[streamID]
+	r.mu.RUnlock()
+	if preparer, ok := provider.(interface{ PrepareTalk(context.Context) error }); ok {
+		return preparer.PrepareTalk(ctx)
+	}
+	return nil
+}
+
 func snapshotCacheKey(kind string, deviceID string, channel int) string {
 	return fmt.Sprintf("%s:%s:%d", kind, deviceID, channel)
 }

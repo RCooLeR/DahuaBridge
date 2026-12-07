@@ -2189,7 +2189,7 @@ func TestVTOIntercomPageEndpoint(t *testing.T) {
 	if !strings.Contains(body, `new RTCPeerConnection({ iceServers })`) {
 		t.Fatalf("missing ice-aware intercom peer connection:\n%s", body)
 	}
-	if !strings.Contains(body, "getUserMedia({ audio: true })") {
+	if !strings.Contains(body, "getUserMedia({ audio: { channelCount: 1") || !strings.Contains(body, "direction: 'sendonly'") || !strings.Contains(body, "sender.setCodecPreferences(codecs)") {
 		t.Fatalf("missing browser microphone uplink flow:\n%s", body)
 	}
 	if !strings.Contains(body, "/api/v1/devices/front_vto") {

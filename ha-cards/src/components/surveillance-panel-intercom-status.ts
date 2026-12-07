@@ -40,6 +40,26 @@ export function localizeIntercomError(error: string, t: Localizer): string {
       return t("error.browserMicSetupFailed");
     case "Browser microphone capture is not available in this browser.":
       return t("error.browserMicCaptureUnavailable");
+    case "Microphone access requires HTTPS. Open Home Assistant through a secure address.":
+      return t("error.browserMicHttpsRequired");
+    case "Microphone access was denied. Allow microphone access for Home Assistant.":
+      return t("error.browserMicDenied");
+    case "No microphone is available.":
+      return t("error.browserMicMissing");
+    case "The microphone is busy or cannot be read.":
+      return t("error.browserMicBusy");
+    case "The microphone disconnected. Start talking again to reconnect it.":
+      return t("error.browserMicDisconnected");
+    case "Microphone connection negotiation timed out.":
+      return t("error.browserMicTimeout");
+    case "The door station talk channel is busy. Close another talk session and try again.":
+      return t("error.vtoTalkBusy");
+    case "The bridge could not start the talk channel.":
+      return t("error.vtoTalkFailed");
+    case "The bridge returned an invalid microphone connection response.":
+      return t("error.vtoTalkInvalidResponse");
+    case "This browser does not support the door station audio codec.":
+      return t("error.vtoTalkCodecUnsupported");
     default:
       return error;
   }

@@ -201,6 +201,7 @@ type DeviceConfig struct {
 	ChannelImouOverrides       []ChannelImouOverride             `yaml:"channel_imou_overrides"`
 	DirectIPCCredentials       []ChannelDirectIPCCredential      `yaml:"direct_ipc_credentials"`
 	AllowConfigWrites          bool                              `yaml:"allow_config_writes"`
+	TalkbackForceG711          bool                              `yaml:"talkback_force_g711"`
 	LockAllowlist              []int                             `yaml:"lock_allowlist"`
 	AlarmAllowlist             []int                             `yaml:"alarm_allowlist"`
 	PollInterval               time.Duration                     `yaml:"poll_interval"`
@@ -694,6 +695,9 @@ func (c Config) validate() error {
 
 		if dev.Password == "" {
 			return fmt.Errorf("device %q must have a password", dev.ID)
+		}
+		if dev.TalkbackForceG711 && !dev.AllowConfigWrites {
+			return fmt.Errorf("device %q talkback_force_g711 requires allow_config_writes=true", dev.ID)
 		}
 		for _, override := range dev.ChannelImouOverrides {
 			if !c.Imou.Enabled {

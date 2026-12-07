@@ -1,5 +1,10 @@
 # Configuration
 
+For VTO microphone compatibility, `talkback_force_g711` (default `false`) verifies
+the main audio encoder is G.711A/8000 before each talk. It requires
+`allow_config_writes: true`; see [VTO browser talk](vto-talk.md). Separate
+`onvif_username`/`onvif_password` values are also used for RTSP talk authentication.
+
 The bridge reads `config.yaml`. Use `../config.example.yaml` as the template; it now contains only settings used by the running bridge.
 
 Unknown legacy YAML keys are ignored by the loader. Remove old keys from local configs anyway so the file reflects what the process actually uses.
