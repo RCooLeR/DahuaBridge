@@ -1,6 +1,6 @@
 module RCooLeR/DahuaBridge
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/bluenviron/gortsplib/v5 v5.7.0
