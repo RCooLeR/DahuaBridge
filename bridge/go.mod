@@ -3,8 +3,8 @@ module RCooLeR/DahuaBridge
 go 1.27.5
 
 require (
-	github.com/bluenviron/gortsplib/v5 v5.7.0
-	github.com/bluenviron/mediacommon/v2 v2.10.0
+	github.com/bluenviron/gortsplib/v5 v5.7.1
+	github.com/bluenviron/mediacommon/v2 v2.10.1
 	github.com/go-chi/chi/v5 v5.5.0
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/pion/rtp v1.10.6
