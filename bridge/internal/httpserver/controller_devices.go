@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -340,9 +341,13 @@ func (c *controller) registerNVRRoutes(router chi.Router) {
 		if fileName == "" {
 			fileName = "recording.dav"
 		}
+		safeFileName := sanitizeDownloadFileName(fileName)
 
+		if rc := http.NewResponseController(w); rc != nil {
+			_ = rc.SetWriteDeadline(time.Time{})
+		}
 		w.Header().Set("Content-Type", contentType)
-		w.Header().Set("Content-Disposition", `attachment; filename="`+filepath.Base(fileName)+`"`)
+		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": safeFileName}))
 		if download.ContentLength > 0 {
 			w.Header().Set("Content-Length", strconv.FormatInt(download.ContentLength, 10))
 		}
@@ -665,8 +670,13 @@ func (c *controller) startDirectNVRRecordingExport(
 		}
 	}()
 
-	if _, err := io.Copy(tempFile, download.Body); err != nil {
+	const maxDirectRecordingBytes int64 = 2 << 30 // 2 GiB
+	written, err := io.Copy(tempFile, io.LimitReader(download.Body, maxDirectRecordingBytes+1))
+	if err != nil {
 		return mediaapi.ClipInfo{}, fmt.Errorf("copy recording to temporary file: %w", err)
+	}
+	if written > maxDirectRecordingBytes {
+		return mediaapi.ClipInfo{}, fmt.Errorf("recording exceeds maximum size limit (%d bytes)", maxDirectRecordingBytes)
 	}
 	if err := tempFile.Close(); err != nil {
 		return mediaapi.ClipInfo{}, fmt.Errorf("close temporary recording file: %w", err)
@@ -766,10 +776,15 @@ func (c *controller) downloadOptionalNVRRecordingIFrame(
 	}
 	defer tempFile.Close()
 
-	written, err := io.Copy(tempFile, download.Body)
+	const maxIFrameBytes int64 = 64 << 20 // 64 MiB
+	written, err := io.Copy(tempFile, io.LimitReader(download.Body, maxIFrameBytes+1))
 	if err != nil {
 		_ = os.Remove(tempFile.Name())
 		return "", 0, fmt.Errorf("copy iframe recording to temporary file: %w", err)
+	}
+	if written > maxIFrameBytes {
+		_ = os.Remove(tempFile.Name())
+		return "", 0, fmt.Errorf("iframe recording exceeds maximum size limit (%d bytes)", maxIFrameBytes)
 	}
 	if err := tempFile.Close(); err != nil {
 		_ = os.Remove(tempFile.Name())
@@ -780,6 +795,22 @@ func (c *controller) downloadOptionalNVRRecordingIFrame(
 		return "", 0, nil
 	}
 	return tempFile.Name(), mediaapi.ArchiveIFramePrefixDuration, nil
+}
+
+func sanitizeDownloadFileName(raw string) string {
+	base := filepath.Base(strings.ReplaceAll(strings.TrimSpace(raw), `\`, "/"))
+	var b strings.Builder
+	for _, r := range base {
+		if r < 0x20 || r == 0x7f || r == '"' || r == '\\' || r == '/' {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	cleaned := strings.TrimSpace(b.String())
+	if cleaned == "" || cleaned == "." || cleaned == ".." {
+		return "recording.dav"
+	}
+	return cleaned
 }
 
 func archiveExportStreamID(deviceID string, request dahua.NVRPlaybackSessionRequest) string {

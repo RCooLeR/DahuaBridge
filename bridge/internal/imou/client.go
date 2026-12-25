@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"sort"
 	"strings"
@@ -32,6 +33,7 @@ type Client struct {
 	httpClient *http.Client
 
 	tokenMu      sync.Mutex
+	refreshMu    sync.Mutex
 	accessToken  string
 	tokenExpires time.Time
 }
@@ -111,6 +113,9 @@ func NewClient(cfg config.ImouConfig) *Client {
 		cfg: cfg,
 		httpClient: &http.Client{
 			Timeout: cfg.RequestTimeout,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
 		},
 	}
 }
@@ -326,11 +331,23 @@ func (c *Client) ListAlarms(ctx context.Context, query AlarmQuery) ([]Alarm, err
 
 func (c *Client) ensureAccessToken(ctx context.Context) (string, error) {
 	c.tokenMu.Lock()
-	defer c.tokenMu.Unlock()
-
 	if strings.TrimSpace(c.accessToken) != "" && time.Until(c.tokenExpires) > time.Minute {
-		return c.accessToken, nil
+		token := c.accessToken
+		c.tokenMu.Unlock()
+		return token, nil
 	}
+	c.tokenMu.Unlock()
+
+	c.refreshMu.Lock()
+	defer c.refreshMu.Unlock()
+
+	c.tokenMu.Lock()
+	if strings.TrimSpace(c.accessToken) != "" && time.Until(c.tokenExpires) > time.Minute {
+		token := c.accessToken
+		c.tokenMu.Unlock()
+		return token, nil
+	}
+	c.tokenMu.Unlock()
 
 	var data struct {
 		AccessToken string `json:"accessToken"`
@@ -339,16 +356,20 @@ func (c *Client) ensureAccessToken(ctx context.Context) (string, error) {
 	if err := c.call(ctx, "accessToken", map[string]any{}, &data); err != nil {
 		return "", err
 	}
-	c.accessToken = strings.TrimSpace(data.AccessToken)
-	if c.accessToken == "" {
+	token := strings.TrimSpace(data.AccessToken)
+	if token == "" {
 		return "", fmt.Errorf("imou accessToken response did not include accessToken")
 	}
 	expiresIn := time.Duration(data.ExpireTime) * time.Second
 	if expiresIn <= 0 {
 		expiresIn = 72 * time.Hour
 	}
+
+	c.tokenMu.Lock()
+	c.accessToken = token
 	c.tokenExpires = time.Now().Add(expiresIn)
-	return c.accessToken, nil
+	c.tokenMu.Unlock()
+	return token, nil
 }
 
 func (c *Client) call(ctx context.Context, method string, params map[string]any, out any) error {
@@ -379,14 +400,25 @@ func (c *Client) call(ctx context.Context, method string, params map[string]any,
 	if err != nil {
 		return fmt.Errorf("call imou %s: %w", method, err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
+		_ = resp.Body.Close()
+	}()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("imou %s returned HTTP %d", method, resp.StatusCode)
 	}
 
+	const maxImouBodyBytes = 8 << 20 // 8 MiB
+	rawBody, err := io.ReadAll(io.LimitReader(resp.Body, maxImouBodyBytes+1))
+	if err != nil {
+		return fmt.Errorf("read imou %s response: %w", method, err)
+	}
+	if int64(len(rawBody)) > maxImouBodyBytes {
+		return fmt.Errorf("imou %s response exceeded limit of %d bytes", method, maxImouBodyBytes)
+	}
 	var payload openAPIResponse
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+	if err := json.Unmarshal(rawBody, &payload); err != nil {
 		return fmt.Errorf("decode imou %s response: %w", method, err)
 	}
 	if code := strings.TrimSpace(fmt.Sprint(payload.Result.Code)); code != "0" {

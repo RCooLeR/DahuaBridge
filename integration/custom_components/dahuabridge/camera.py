@@ -148,7 +148,7 @@ class DahuaBridgeCamera(DahuaBridgeEntity, Camera):
             _LOGGER.debug(
                 "Fetching camera snapshot for %s from %s",
                 self.entity_id or self._device_id,
-                resolved,
+                redact_url_for_log(resolved),
             )
             try:
                 return await self.coordinator.api.async_get_bytes(resolved)
@@ -156,7 +156,7 @@ class DahuaBridgeCamera(DahuaBridgeEntity, Camera):
                 _LOGGER.warning(
                     "Snapshot fetch failed for %s via %s: %s",
                     self.entity_id or self._device_id,
-                    resolved,
+                    redact_url_for_log(resolved),
                     err,
                 )
 
@@ -168,7 +168,7 @@ class DahuaBridgeCamera(DahuaBridgeEntity, Camera):
             _LOGGER.debug(
                 "Fetching camera MJPEG frame for %s from %s",
                 self.entity_id or self._device_id,
-                resolved,
+                redact_url_for_log(resolved),
             )
             try:
                 return await self.coordinator.api.async_get_mjpeg_frame(resolved)
@@ -176,7 +176,7 @@ class DahuaBridgeCamera(DahuaBridgeEntity, Camera):
                 _LOGGER.warning(
                     "MJPEG frame fetch failed for %s via %s: %s",
                     self.entity_id or self._device_id,
-                    resolved,
+                    redact_url_for_log(resolved),
                     err,
                 )
         return await self._placeholder_logo_bytes()

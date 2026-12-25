@@ -372,6 +372,11 @@ func (s *Service) SearchRecordings(
 		for index := range result.Items {
 			ensureArchiveRecordIdentity(deviceID, &result.Items[index])
 		}
+		if strings.HasPrefix(scope, "event:") {
+			// Populate playback credentials in memory only; never persist NVR
+			// passwords in archive database rows.
+			s.populateArchiveEventRTSPURLs(deviceID, result.Items, true)
+		}
 		return result, nil
 	}
 
@@ -790,7 +795,7 @@ func (s *Service) syncEventWindow(ctx context.Context, deviceID string, channel 
 	stats.ReturnedRows = len(result.Items)
 	stats.AcceptedRows = countSMDIVSRecordings(result.Items)
 	now := time.Now().UTC()
-	s.populateArchiveEventRTSPURLs(deviceID, result.Items)
+	s.populateArchiveEventRTSPURLs(deviceID, result.Items, false)
 	if err := s.store.UpsertArchiveEvents(ctx, deviceID, result.Items, now); err != nil {
 		return stats, err
 	}
@@ -1329,7 +1334,7 @@ func archiveEventCodeForRecording(item dahua.NVRRecording) string {
 	return ""
 }
 
-func (s *Service) populateArchiveEventRTSPURLs(deviceID string, items []dahua.NVRRecording) {
+func (s *Service) populateArchiveEventRTSPURLs(deviceID string, items []dahua.NVRRecording, includeCredentials bool) {
 	if len(items) == 0 {
 		return
 	}
@@ -1344,8 +1349,8 @@ func (s *Service) populateArchiveEventRTSPURLs(deviceID string, items []dahua.NV
 		if item.Channel <= 0 || !okStart || !okEnd || !endTime.After(startTime) {
 			continue
 		}
-		item.RTSPMainURL = buildArchiveEventRTSPURL(device, item.Channel, 0, startTime, endTime, true)
-		item.RTSPSubURL = buildArchiveEventRTSPURL(device, item.Channel, 1, startTime, endTime, true)
+		item.RTSPMainURL = buildArchiveEventRTSPURL(device, item.Channel, 0, startTime, endTime, includeCredentials)
+		item.RTSPSubURL = buildArchiveEventRTSPURL(device, item.Channel, 1, startTime, endTime, includeCredentials)
 	}
 }
 

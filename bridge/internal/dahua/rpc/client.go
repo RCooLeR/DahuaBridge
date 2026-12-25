@@ -36,6 +36,7 @@ type Client struct {
 	logger     zerolog.Logger
 
 	mu      sync.Mutex
+	loginMu sync.Mutex
 	nextID  int64
 	session any
 }
@@ -161,6 +162,16 @@ func (c *Client) CallLoadfile(ctx context.Context, method string, params any) (*
 func (c *Client) ensureLogin(ctx context.Context) error {
 	c.mu.Lock()
 	hasSession := c.session != nil
+	c.mu.Unlock()
+	if hasSession {
+		return nil
+	}
+
+	c.loginMu.Lock()
+	defer c.loginMu.Unlock()
+
+	c.mu.Lock()
+	hasSession = c.session != nil
 	c.mu.Unlock()
 	if hasSession {
 		return nil
@@ -296,14 +307,24 @@ func (c *Client) post(ctx context.Context, path string, req Request, target *Res
 	}
 	defer resp.Body.Close()
 
-	payload, err := io.ReadAll(resp.Body)
+	const maxRPCBodyBytes = 16 << 20 // 16 MiB
+	payload, err := io.ReadAll(io.LimitReader(resp.Body, maxRPCBodyBytes+1))
 	if err != nil {
 		c.logRPCRequest(path, req.Method, req.ID, resp.StatusCode, 0, time.Since(started), err)
 		return err
 	}
+	if int64(len(payload)) > maxRPCBodyBytes {
+		err := fmt.Errorf("rpc response body exceeded limit of %d bytes", maxRPCBodyBytes)
+		c.logRPCRequest(path, req.Method, req.ID, resp.StatusCode, len(payload), time.Since(started), err)
+		return err
+	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		err := fmt.Errorf("unexpected status %s: %s", resp.Status, strings.TrimSpace(string(payload)))
+		snippet := strings.TrimSpace(string(payload))
+		if len(snippet) > 512 {
+			snippet = snippet[:512] + "..."
+		}
+		err := fmt.Errorf("unexpected status %s: %s", resp.Status, snippet)
 		c.logRPCRequest(path, req.Method, req.ID, resp.StatusCode, len(payload), time.Since(started), err)
 		return err
 	}
@@ -339,8 +360,12 @@ func (c *Client) postRaw(ctx context.Context, path string, req Request) (*http.R
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		defer resp.Body.Close()
-		payload, _ := io.ReadAll(resp.Body)
-		err := fmt.Errorf("unexpected status %s: %s", resp.Status, strings.TrimSpace(string(payload)))
+		payload, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		snippet := strings.TrimSpace(string(payload))
+		if len(snippet) > 512 {
+			snippet = snippet[:512] + "..."
+		}
+		err := fmt.Errorf("unexpected status %s: %s", resp.Status, snippet)
 		c.logRPCRequest(path, req.Method, req.ID, resp.StatusCode, len(payload), time.Since(started), err)
 		return nil, err
 	}
@@ -414,6 +439,9 @@ func newHTTPClient(cfg config.DeviceConfig) *http.Client {
 		Transport: transport,
 		Jar:       jar,
 		Timeout:   cfg.RequestTimeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
 	}
 }
 

@@ -381,6 +381,9 @@ func (d *Driver) Unlock(ctx context.Context, index int) error {
 	if index < 0 {
 		return fmt.Errorf("invalid lock index %d", index)
 	}
+	if !d.currentConfig().AllowsLock(index + 1) {
+		return fmt.Errorf("%w: lock %d is not allowed", dahua.ErrUnsupportedOperation, index+1)
+	}
 
 	params := map[string]any{
 		"Type": "Remote",
@@ -496,6 +499,9 @@ func (d *Driver) ControlCapabilities(ctx context.Context) (dahua.VTOControlCapab
 }
 
 func (d *Driver) SetRecordingEnabled(ctx context.Context, enabled bool) error {
+	if !d.currentConfig().AllowConfigWrites {
+		return fmt.Errorf("%w: vto recording control requires allow_config_writes=true", dahua.ErrUnsupportedOperation)
+	}
 	if err := d.setConfigValueCompat(
 		ctx,
 		"VideoTalkPhoneGeneral.AutoRecordEnable",

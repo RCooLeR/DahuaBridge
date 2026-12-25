@@ -89,13 +89,14 @@ func (c *Client) GetText(ctx context.Context, path string, query url.Values) (st
 
 	c.metrics.ObserveDahuaRequest(c.deviceID, endpoint, http.MethodGet, fmt.Sprintf("%d", resp.StatusCode))
 
-	body, err := io.ReadAll(resp.Body)
+	const maxTextBodyBytes = 16 << 20 // 16 MiB
+	body, err := readBoundedBody(resp.Body, maxTextBodyBytes)
 	if err != nil {
 		return "", err
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("unexpected status %s: %s", resp.Status, strings.TrimSpace(string(body)))
+		return "", fmt.Errorf("unexpected status %s: %s", resp.Status, excerptBody(body, 512))
 	}
 
 	return string(body), nil
@@ -132,7 +133,8 @@ func (c *Client) GetBinary(ctx context.Context, path string, query url.Values) (
 
 	c.metrics.ObserveDahuaRequest(c.deviceID, endpoint, http.MethodGet, fmt.Sprintf("%d", resp.StatusCode))
 
-	body, err := io.ReadAll(resp.Body)
+	const maxBinaryBodyBytes = 32 << 20 // 32 MiB
+	body, err := readBoundedBody(resp.Body, maxBinaryBodyBytes)
 	if err != nil {
 		return nil, "", err
 	}
@@ -165,8 +167,8 @@ func (c *Client) OpenStream(ctx context.Context, path string, query url.Values) 
 	c.metrics.ObserveDahuaRequest(c.deviceID, path, http.MethodGet, fmt.Sprintf("%d", resp.StatusCode))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		defer resp.Body.Close()
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("unexpected status %s: %s", resp.Status, strings.TrimSpace(string(body)))
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		return nil, fmt.Errorf("unexpected status %s: %s", resp.Status, excerptBody(body, 512))
 	}
 
 	return resp, nil
@@ -297,12 +299,32 @@ func shouldRetryDigestChallenge(resp *http.Response) bool {
 		return false
 	}
 
-	body, err := io.ReadAll(resp.Body)
+	const maxCheckBytes = 64 << 10
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxCheckBytes))
 	if err != nil {
 		return false
 	}
-	resp.Body = io.NopCloser(bytes.NewReader(body))
+	resp.Body = io.NopCloser(io.MultiReader(bytes.NewReader(body), resp.Body))
 	return strings.Contains(strings.TrimSpace(string(body)), "Authority:check failure.")
+}
+
+func readBoundedBody(r io.Reader, limit int64) ([]byte, error) {
+	body, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(body)) > limit {
+		return nil, fmt.Errorf("response body exceeded limit of %d bytes", limit)
+	}
+	return body, nil
+}
+
+func excerptBody(body []byte, maxBytes int) string {
+	trimmed := strings.TrimSpace(string(body))
+	if len(trimmed) > maxBytes {
+		return trimmed[:maxBytes] + "..."
+	}
+	return trimmed
 }
 
 func encodeQuery(query url.Values) string {

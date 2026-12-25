@@ -271,7 +271,10 @@ func (d *Driver) PTZ(ctx context.Context, request dahua.NVRPTZRequest) error {
 		case <-ctx.Done():
 			stopCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
-			_ = d.sendPTZAction(stopCtx, request.Channel, "stop", spec.code, speed)
+			if stopErr := d.sendPTZAction(stopCtx, request.Channel, "stop", spec.code, speed); stopErr != nil {
+				d.logger.Warn().Err(stopErr).Int("channel", request.Channel).Str("command", spec.code).Msg("ptz pulse stop failed after context cancellation")
+				return errors.Join(ctx.Err(), fmt.Errorf("stop ptz %s: %w", spec.code, stopErr))
+			}
 			return ctx.Err()
 		case <-timer.C:
 		}
@@ -340,7 +343,10 @@ func (d *Driver) Aux(ctx context.Context, request dahua.NVRAuxRequest) error {
 			case <-ctx.Done():
 				stopCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 				defer cancel()
-				_ = d.sendAuxAction(stopCtx, request.Channel, "stop", spec.code)
+				if stopErr := d.sendAuxAction(stopCtx, request.Channel, "stop", spec.code); stopErr != nil {
+					d.logger.Warn().Err(stopErr).Int("channel", request.Channel).Str("output", spec.code).Msg("aux pulse stop failed after context cancellation")
+					return errors.Join(ctx.Err(), fmt.Errorf("stop aux %s: %w", spec.code, stopErr))
+				}
 				return ctx.Err()
 			case <-timer.C:
 			}
@@ -353,13 +359,14 @@ func (d *Driver) Aux(ctx context.Context, request dahua.NVRAuxRequest) error {
 	}
 }
 
-func (d *Driver) auxCapabilities(_ context.Context, channel int, ptz dahua.NVRPTZCapabilities) (dahua.NVRAuxCapabilities, error) {
+func (d *Driver) auxCapabilities(ctx context.Context, channel int, ptz dahua.NVRPTZCapabilities) (dahua.NVRAuxCapabilities, error) {
 	cfg := d.currentConfig()
 
 	var outputs []string
 	var features []string
 	usePTZAux := ptz.Aux
-	if usePTZAux && d.directIPCLightingWritable(context.Background(), channel) && !ptzMovementSupported(ptz) {
+	directWritable := d.directIPCLightingWritable(ctx, channel)
+	if usePTZAux && directWritable && !ptzMovementSupported(ptz) {
 		usePTZAux = false
 	}
 	if usePTZAux {
@@ -378,7 +385,7 @@ func (d *Driver) auxCapabilities(_ context.Context, channel int, ptz dahua.NVRPT
 			features = uniqueSortedStrings(append(features, auxFeatureAliases(outputs)...))
 		}
 	}
-	if d.directIPCLightingWritable(context.Background(), channel) {
+	if directWritable {
 		outputs = uniqueSortedStrings(append(outputs, "light"))
 		features = uniqueSortedStrings(append(features, "light"))
 	}

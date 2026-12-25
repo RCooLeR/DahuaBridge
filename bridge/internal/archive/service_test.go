@@ -71,6 +71,36 @@ func (s stubClipPrefetcher) EnsureNVRArchiveClip(ctx context.Context, deviceID s
 	return s.ensure(ctx, deviceID, item)
 }
 
+func TestSQLStoreInitSchemaRejectsNewerSchemaVersionWithoutDropping(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer db.Close()
+
+	archiveStore := newSQLiteStore(db)
+	if err := archiveStore.InitSchema(context.Background()); err != nil {
+		t.Fatalf("init schema: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO smd_ivs_events(event_id, device_id, channel, event_type, start_time, end_time, first_seen_at, last_seen_at) VALUES ('ev1', 'nvr', 1, 'human', '2026-05-01 10:00:00', '2026-05-01 10:00:10', '2026-05-01T10:00:00.000000000Z', '2026-05-01T10:00:00.000000000Z')`); err != nil {
+		t.Fatalf("seed row: %v", err)
+	}
+	if _, err := db.Exec(`PRAGMA user_version = 99`); err != nil {
+		t.Fatalf("bump user_version: %v", err)
+	}
+
+	if err := archiveStore.InitSchema(context.Background()); err == nil {
+		t.Fatal("expected newer schema version to return error")
+	}
+	var count int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM smd_ivs_events`).Scan(&count); err != nil {
+		t.Fatalf("count smd_ivs_events: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("expected existing row preserved on downgrade error, got %d", count)
+	}
+}
+
 func TestSQLStoreUpsertSMDIVSEventsDoesNotCreateChunks(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {

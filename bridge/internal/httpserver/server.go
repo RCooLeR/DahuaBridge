@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -132,6 +133,7 @@ func New(
 		mediaLimiter,
 	)
 	router := chi.NewRouter()
+	router.Use(trustedProxiesMiddleware(parseTrustedProxies(cfg.TrustedProxies)))
 	router.Use(securityHeadersMiddleware)
 	router.Use(corsMiddleware(cfg))
 	router.Use(maxRequestBodyMiddleware(cfg.MaxRequestBodyBytes))
@@ -1196,6 +1198,35 @@ func isArchiveEventSource(source string, recordingType string) bool {
 		strings.HasPrefix(normalizedType, "event.")
 }
 
+type trustedProxiesContextKey struct{}
+
+func trustedProxiesMiddleware(trusted []*net.IPNet) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if len(trusted) > 0 {
+				r = r.WithContext(context.WithValue(r.Context(), trustedProxiesContextKey{}, trusted))
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+func requestFromTrustedProxy(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	trusted, _ := r.Context().Value(trustedProxiesContextKey{}).([]*net.IPNet)
+	return remoteIPTrusted(remoteAddressIP(r), trusted)
+}
+
+func validForwardedHost(host string) bool {
+	if host == "" || strings.ContainsAny(host, " \t\r\n/\\@?#") {
+		return false
+	}
+	parsed, err := url.Parse("http://" + host)
+	return err == nil && parsed.Host == host && parsed.Hostname() != ""
+}
+
 func buildAbsoluteRequestURL(r *http.Request, path string) string {
 	if r == nil {
 		return path
@@ -1208,13 +1239,14 @@ func buildAbsoluteRequestURL(r *http.Request, path string) string {
 	if r.TLS != nil {
 		scheme = "https"
 	}
-	if forwardedProto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")); forwardedProto != "" {
-		scheme = forwardedProto
-	}
-
 	host := strings.TrimSpace(r.Host)
-	if forwardedHost := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); forwardedHost != "" {
-		host = forwardedHost
+	if requestFromTrustedProxy(r) {
+		if forwardedProto := strings.ToLower(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))); forwardedProto == "http" || forwardedProto == "https" {
+			scheme = forwardedProto
+		}
+		if forwardedHost := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); validForwardedHost(forwardedHost) {
+			host = forwardedHost
+		}
 	}
 	if host == "" {
 		return path

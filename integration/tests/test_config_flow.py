@@ -382,12 +382,20 @@ class LiveSourceAPITests(unittest.IsolatedAsyncioTestCase):
             (
                 "GET",
                 "https://bridge.local/proxy/api/v1/settings/live-source",
-                {"json": None, "headers": {"Authorization": "Bearer test-token"}},
+                {
+                    "json": None,
+                    "headers": {"Authorization": "Bearer test-token"},
+                    "allow_redirects": False,
+                },
             ),
             (
                 "PUT",
                 "https://bridge.local/proxy/api/v1/settings/live-source",
-                {"json": {"source": "camera"}, "headers": {"Authorization": "Bearer test-token"}},
+                {
+                    "json": {"source": "camera"},
+                    "headers": {"Authorization": "Bearer test-token"},
+                    "allow_redirects": False,
+                },
             ),
         ])
 

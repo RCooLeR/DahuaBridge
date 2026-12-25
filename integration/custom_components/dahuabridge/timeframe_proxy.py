@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 import logging
 from collections.abc import Mapping
 from datetime import timedelta
@@ -60,6 +61,8 @@ class DahuaBridgeTimeframeProxyView(HomeAssistantView):
         entity_id = unquote(entity_id).strip()
         state = hass.states.get(entity_id)
         if state is None:
+            if not request.get(KEY_AUTHENTICATED, False):
+                return json_error(403, "Camera proxy authentication failed")
             return json_error(404, f"Camera entity {entity_id!r} was not found")
 
         attrs = state.attributes
@@ -146,14 +149,17 @@ class DahuaBridgeTimeframeProxyView(HomeAssistantView):
         if not mjpeg_urls:
             return json_error(502, "Bridge playback session did not expose MJPEG")
 
-        upstream_urls = [
-            coordinator.api.bridge_resource_url(mjpeg_url)
-            for mjpeg_url in mjpeg_urls
-        ]
+        request_url_fn = getattr(
+            coordinator.api, "_bridge_request_url", coordinator.api.bridge_resource_url
+        )
+        upstream_urls = [request_url_fn(mjpeg_url) for mjpeg_url in mjpeg_urls]
+        auth_headers_fn = getattr(coordinator.api, "auth_headers", None)
+        headers = auth_headers_fn() if callable(auth_headers_fn) else None
         return await proxy_first_available_stream(
             request,
             playback_context["hass"],
             upstream_urls,
+            headers=headers,
         )
 
     async def _snapshot(
@@ -198,4 +204,5 @@ def _camera_proxy_request_authenticated(
         return True
 
     access_token = str(attrs.get("access_token", "")).strip()
-    return bool(access_token) and request.query.get("token") == access_token
+    provided_token = str(request.query.get("token", "")).strip()
+    return bool(access_token) and hmac.compare_digest(provided_token, access_token)

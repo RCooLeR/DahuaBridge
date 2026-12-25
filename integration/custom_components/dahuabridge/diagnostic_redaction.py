@@ -48,4 +48,9 @@ def should_redact_payload_key(key: Any) -> bool:
     if normalized in PAYLOAD_REDACT_KEYS:
         return True
     lowered = normalized.lower()
-    return lowered == "url" or lowered.endswith("_url") or lowered.endswith("_urls")
+    if lowered == "url" or lowered.endswith("_url") or lowered.endswith("_urls"):
+        return True
+    return any(
+        marker in lowered
+        for marker in ("token", "password", "passwd", "secret", "api_key", "apikey", "authorization", "cookie")
+    )

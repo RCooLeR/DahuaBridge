@@ -27,7 +27,10 @@ const (
 	archiveDialectMySQL  archiveDialect = "mysql"
 )
 
-const sqliteArchiveSchemaVersion = 2
+const (
+	sqliteArchiveSchemaVersion = 2
+	archiveUTCStampLayout      = "2006-01-02T15:04:05.000000000Z"
+)
 
 func openArchiveSQLiteDB(ctx context.Context, dbPath string) (*sql.DB, error) {
 	// DSN pragmas are applied to every physical connection the pool opens.
@@ -82,7 +85,10 @@ func (s *sqlStore) InitSchema(ctx context.Context) error {
 	if err := s.db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&currentVersion); err != nil {
 		return err
 	}
-	if currentVersion != sqliteArchiveSchemaVersion {
+	if currentVersion > sqliteArchiveSchemaVersion {
+		return fmt.Errorf("archive sqlite schema version %d is newer than supported version %d", currentVersion, sqliteArchiveSchemaVersion)
+	}
+	if currentVersion > 0 && currentVersion < sqliteArchiveSchemaVersion {
 		if err := s.dropSchema(ctx); err != nil {
 			return err
 		}
@@ -365,7 +371,7 @@ func (s *sqlStore) upsertArchiveEventsSQL() string {
 // pending export cleanups. Clip metadata remains until finishClipCleanup;
 // returned IDs can therefore recur after an interrupted or failed deletion.
 func (s *sqlStore) PruneOlderThan(ctx context.Context, cutoff time.Time) (clipIDs []string, err error) {
-	formatted := cutoff.UTC().Format(time.RFC3339Nano)
+	formatted := cutoff.UTC().Format(archiveUTCStampLayout)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -423,7 +429,7 @@ func (s *sqlStore) PruneOlderThan(ctx context.Context, cutoff time.Time) (clipID
 	// in this batch fails or remains active, so one bad file cannot starve others.
 	for _, clipID := range clipIDs {
 		if _, err = tx.ExecContext(ctx, `UPDATE archive_clip_retention SET last_attempt_at = ? WHERE clip_id = ?`,
-			time.Now().UTC().Format(time.RFC3339Nano), clipID); err != nil {
+			time.Now().UTC().Format(archiveUTCStampLayout), clipID); err != nil {
 			return nil, err
 		}
 	}
@@ -497,8 +503,8 @@ func archiveFileRowFromRecording(deviceID string, item dahua.NVRRecording, seenA
 		LengthBytes:    item.LengthBytes,
 		CutLengthBytes: item.CutLengthBytes,
 		FlagsJSON:      string(flagsJSON),
-		FirstSeenAt:    seenAt.UTC().Format(time.RFC3339Nano),
-		LastSeenAt:     seenAt.UTC().Format(time.RFC3339Nano),
+		FirstSeenAt:    seenAt.UTC().Format(archiveUTCStampLayout),
+		LastSeenAt:     seenAt.UTC().Format(archiveUTCStampLayout),
 	}, true
 }
 
@@ -525,8 +531,8 @@ func archiveEventRowFromRecording(deviceID string, item dahua.NVRRecording, seen
 		RTSPMainURL: strings.TrimSpace(item.RTSPMainURL),
 		RTSPSubURL:  strings.TrimSpace(item.RTSPSubURL),
 		FlagsJSON:   string(flagsJSON),
-		FirstSeenAt: seenAt.UTC().Format(time.RFC3339Nano),
-		LastSeenAt:  seenAt.UTC().Format(time.RFC3339Nano),
+		FirstSeenAt: seenAt.UTC().Format(archiveUTCStampLayout),
+		LastSeenAt:  seenAt.UTC().Format(archiveUTCStampLayout),
 	}, true
 }
 

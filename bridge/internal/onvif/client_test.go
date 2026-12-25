@@ -369,6 +369,18 @@ func TestMediaXAddrFallbacks(t *testing.T) {
 	}
 }
 
+func TestValidateMediaServiceXAddrRejectsForeignHost(t *testing.T) {
+	if _, err := validateMediaServiceXAddr("http://192.168.1.10/onvif/device_service", "http://192.168.1.10:8080/onvif/media"); err != nil {
+		t.Fatalf("same host should be accepted: %v", err)
+	}
+	if _, err := validateMediaServiceXAddr("http://192.168.1.10/onvif/device_service", "http://169.254.169.254/latest/meta-data"); err == nil {
+		t.Fatal("foreign host XAddr should be rejected")
+	}
+	if _, err := validateMediaServiceXAddr("http://192.168.1.10/onvif/device_service", "file:///etc/passwd"); err == nil {
+		t.Fatal("non-http XAddr scheme should be rejected")
+	}
+}
+
 type testONVIFProfile struct {
 	Token            string
 	Name             string

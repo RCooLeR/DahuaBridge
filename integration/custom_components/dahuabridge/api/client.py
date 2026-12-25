@@ -113,7 +113,9 @@ class DahuaBridgeAPI:
         started = time.monotonic()
         try:
             _LOGGER.debug("Requesting bridge bytes from %s", redact_url_for_log(url))
-            async with self._session.get(url, headers=self._auth_headers()) as response:
+            async with self._session.get(
+                url, headers=self._auth_headers(), allow_redirects=False
+            ) as response:
                 if response.status >= 400:
                     body = await response.text()
                     _LOGGER.warning(
@@ -148,7 +150,9 @@ class DahuaBridgeAPI:
 
         try:
             _LOGGER.debug("Requesting bridge MJPEG frame from %s", redact_url_for_log(url))
-            async with self._session.get(url, headers=self._auth_headers()) as response:
+            async with self._session.get(
+                url, headers=self._auth_headers(), allow_redirects=False
+            ) as response:
                 if response.status >= 400:
                     body = await response.text()
                     _LOGGER.warning(
@@ -210,7 +214,11 @@ class DahuaBridgeAPI:
         try:
             _LOGGER.debug("Requesting bridge JSON via %s %s", method, redact_url_for_log(url))
             async with self._session.request(
-                method, url, json=payload, headers=self._auth_headers()
+                method,
+                url,
+                json=payload,
+                headers=self._auth_headers(),
+                allow_redirects=False,
             ) as response:
                 status = response.status
                 body = await response.text()
@@ -294,6 +302,9 @@ class DahuaBridgeAPI:
             raise DahuaBridgeAPIError("Request target is not a bridge API resource")
         base = urlsplit(self._base_url)
         return urlunsplit((base.scheme, base.netloc, apply_base_path(base.path, path), parsed.query, ""))
+
+    def auth_headers(self) -> dict[str, str] | None:
+        return self._auth_headers()
 
     def _auth_headers(self) -> dict[str, str] | None:
         if not self._api_token:

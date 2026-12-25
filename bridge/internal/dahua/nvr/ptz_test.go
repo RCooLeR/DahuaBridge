@@ -724,8 +724,9 @@ func TestSetDirectIPCLightingModeSetsDirectLightingScheme(t *testing.T) {
 	metricsRegistry := metrics.New(buildinfo.Info())
 	driver := &Driver{
 		cfg: config.DeviceConfig{
-			ID:             "west20_nvr",
-			RequestTimeout: 5 * time.Second,
+			ID:                "west20_nvr",
+			AllowConfigWrites: true,
+			RequestTimeout:    5 * time.Second,
 			DirectIPCCredentials: []config.ChannelDirectIPCCredential{
 				{
 					NVRChannel:        8,
@@ -784,6 +785,20 @@ func TestSetDirectIPCLightingModeSetsDirectLightingScheme(t *testing.T) {
 		setRequests[3].Get("LightingScheme[0][1].LightingMode") != "AIMode" ||
 		setRequests[3].Get("LightingScheme[0][2].LightingMode") != "AIMode" {
 		t.Fatalf("unexpected smart-light scheme request: %+v", setRequests[3])
+	}
+}
+
+func TestSetDirectIPCLightingModeDeniedWithoutAllowConfigWrites(t *testing.T) {
+	driver := &Driver{
+		cfg: config.DeviceConfig{
+			ID:                "west20_nvr",
+			AllowConfigWrites: false,
+		},
+		logger: zerolog.Nop(),
+	}
+	err := driver.setDirectIPCLightingMode(context.Background(), 8, dahua.NVRAuxActionStart)
+	if !errors.Is(err, dahua.ErrUnsupportedOperation) {
+		t.Fatalf("expected ErrUnsupportedOperation when allow_config_writes=false, got %v", err)
 	}
 }
 

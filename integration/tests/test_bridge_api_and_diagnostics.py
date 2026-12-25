@@ -21,8 +21,11 @@ class DiagnosticsTests(unittest.TestCase):
             "bridge_archive_export_url": "http://bridge.local/archive/export",
             "stream_url": "rtsp://camera.local/live",
             "recorder_stream_url": "rtsp://recorder:secret@nvr.local/live",
+            "auth_token": "bridge-secret-token",
+            "db_password": "db-secret-password",
             "nested": {
                 "url": "http://bridge.local/action",
+                "client_secret": "nested-secret",
                 "keep": "value",
             },
         }
@@ -34,7 +37,10 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(redacted["bridge_archive_export_url"], REDACTED)
         self.assertEqual(redacted["stream_url"], REDACTED)
         self.assertEqual(redacted["recorder_stream_url"], REDACTED)
+        self.assertEqual(redacted["auth_token"], REDACTED)
+        self.assertEqual(redacted["db_password"], REDACTED)
         self.assertEqual(redacted["nested"]["url"], REDACTED)
+        self.assertEqual(redacted["nested"]["client_secret"], REDACTED)
         self.assertEqual(redacted["nested"]["keep"], "value")
 
 

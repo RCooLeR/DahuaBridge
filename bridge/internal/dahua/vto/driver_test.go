@@ -806,11 +806,12 @@ func TestDriverSetRecordingEnabled(t *testing.T) {
 	defer server.Close()
 
 	cfg := config.DeviceConfig{
-		ID:             "front_vto",
-		BaseURL:        server.URL,
-		Username:       "admin",
-		Password:       "secret",
-		RequestTimeout: 2 * time.Second,
+		ID:                "front_vto",
+		BaseURL:           server.URL,
+		Username:          "admin",
+		Password:          "secret",
+		AllowConfigWrites: true,
+		RequestTimeout:    2 * time.Second,
 	}
 	driver := New(cfg, zerolog.Nop(), cgi.New(cfg, metrics.New(buildinfo.BuildInfo{})))
 
@@ -823,6 +824,43 @@ func TestDriverSetRecordingEnabled(t *testing.T) {
 	}
 	if !reflect.DeepEqual(requests, expected) {
 		t.Fatalf("unexpected requests %+v", requests)
+	}
+}
+
+func TestDriverSetRecordingEnabledDeniedWithoutAllowConfigWrites(t *testing.T) {
+	cfg := config.DeviceConfig{
+		ID:             "front_vto",
+		BaseURL:        "http://127.0.0.1:1",
+		Username:       "admin",
+		Password:       "secret",
+		RequestTimeout: time.Second,
+	}
+	driver := New(cfg, zerolog.Nop(), cgi.New(cfg, metrics.New(buildinfo.BuildInfo{})))
+	if err := driver.SetRecordingEnabled(context.Background(), true); err == nil {
+		t.Fatal("expected SetRecordingEnabled to fail when allow_config_writes is false")
+	} else if !strings.Contains(err.Error(), "allow_config_writes=true") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestDriverUnlockDeniedByLockAllowlist(t *testing.T) {
+	cfg := config.DeviceConfig{
+		ID:             "front_vto",
+		BaseURL:        "http://127.0.0.1:1",
+		Username:       "admin",
+		Password:       "secret",
+		LockAllowlist:  []int{1},
+		RequestTimeout: time.Second,
+	}
+	rpc, err := newRPCClient(cfg)
+	if err != nil {
+		t.Fatalf("newRPCClient: %v", err)
+	}
+	driver := &Driver{cfg: cfg, rpc: rpc, logger: zerolog.Nop()}
+	if err := driver.Unlock(context.Background(), 1); err == nil {
+		t.Fatal("expected lock index 1 (lock 2) to be denied by LockAllowlist=[1]")
+	} else if !strings.Contains(err.Error(), "not allowed") {
+		t.Fatalf("unexpected error: %v", err)
 	}
 }
 
@@ -859,11 +897,12 @@ func TestDriverSetRecordingEnabledFallbackKey(t *testing.T) {
 			defer server.Close()
 
 			cfg := config.DeviceConfig{
-				ID:             "front_vto",
-				BaseURL:        server.URL,
-				Username:       "admin",
-				Password:       "secret",
-				RequestTimeout: 2 * time.Second,
+				ID:                "front_vto",
+				BaseURL:           server.URL,
+				Username:          "admin",
+				Password:          "secret",
+				AllowConfigWrites: true,
+				RequestTimeout:    2 * time.Second,
 			}
 			driver := New(cfg, zerolog.Nop(), cgi.New(cfg, metrics.New(buildinfo.BuildInfo{})))
 

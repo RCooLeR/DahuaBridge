@@ -25,7 +25,7 @@ async def async_get_config_entry_diagnostics(
         "entry": {
             "title": entry.title,
             "data": async_redact_data(dict(entry.data), CONFIG_REDACT_KEYS),
-            "options": dict(entry.options),
+            "options": async_redact_data(dict(entry.options), CONFIG_REDACT_KEYS),
         },
         "coordinator": {
             "last_update_success": coordinator.last_update_success,

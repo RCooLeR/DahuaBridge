@@ -280,6 +280,9 @@ func (d *Driver) directIPCLightingWritable(ctx context.Context, channel int) boo
 }
 
 func (d *Driver) setDirectIPCLightingMode(ctx context.Context, channel int, action dahua.NVRAuxAction) error {
+	if !d.currentConfig().AllowConfigWrites {
+		return fmt.Errorf("%w: direct ipc lighting control requires allow_config_writes=true on channel %d", dahua.ErrUnsupportedOperation, channel)
+	}
 	target, err := d.directIPCTargetForChannel(ctx, channel)
 	if err != nil {
 		return err

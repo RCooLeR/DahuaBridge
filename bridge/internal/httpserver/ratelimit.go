@@ -54,8 +54,22 @@ func (l *perClientRateLimiter) Allow(key string) (bool, time.Duration) {
 		}
 	}
 
+	const maxTrackedClients = 4096
 	bucket, ok := l.clients[key]
 	if !ok {
+		if len(l.clients) >= maxTrackedClients {
+			var oldestKey string
+			var oldestTime time.Time
+			for clientKey, candidate := range l.clients {
+				if oldestKey == "" || candidate.lastSeen.Before(oldestTime) {
+					oldestKey = clientKey
+					oldestTime = candidate.lastSeen
+				}
+			}
+			if oldestKey != "" {
+				delete(l.clients, oldestKey)
+			}
+		}
 		bucket = &rateBucket{
 			tokens:   l.burst,
 			last:     now,
@@ -118,9 +132,15 @@ func (l *perClientRateLimiter) clientIP(r *http.Request) string {
 	remoteIP := remoteAddressIP(r)
 	if remoteIPTrusted(remoteIP, l.trustedProxies) {
 		if forwarded := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); forwarded != "" {
-			first, _, _ := strings.Cut(forwarded, ",")
-			if first = strings.TrimSpace(first); first != "" {
-				return first
+			parts := strings.Split(forwarded, ",")
+			for index := len(parts) - 1; index >= 0; index-- {
+				candidate := strings.TrimSpace(parts[index])
+				if candidate == "" {
+					continue
+				}
+				if !remoteIPTrusted(candidate, l.trustedProxies) {
+					return candidate
+				}
 			}
 		}
 		if realIP := strings.TrimSpace(r.Header.Get("X-Real-IP")); realIP != "" {

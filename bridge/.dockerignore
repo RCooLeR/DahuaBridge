@@ -2,9 +2,16 @@
 .gitignore
 .idea
 .tmp-go
+.env
+.env.*
 data
 config.yaml
-config.local.yaml
+config.*.yaml
+!config.example.yaml
+*.pem
+*.key
+*.db
+*.sqlite*
 bin/
 dist/
 var/

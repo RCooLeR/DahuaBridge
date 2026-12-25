@@ -96,7 +96,7 @@ func (c *Client) Enabled() bool {
 }
 
 func (c *Client) Discover(ctx context.Context) (*Discovery, error) {
-	enabled, deviceID, _, _, _, _ := c.currentState()
+	enabled, deviceID, serviceURL, _, _, _ := c.currentState()
 	if !enabled {
 		return nil, fmt.Errorf("onvif is disabled for device %q", deviceID)
 	}
@@ -117,6 +117,10 @@ func (c *Client) Discover(ctx context.Context) (*Discovery, error) {
 	mediaServiceURL := firstNonEmpty(capabilities.Media2XAddr(), capabilities.MediaXAddr())
 	if mediaServiceURL == "" {
 		return nil, fmt.Errorf("onvif media service xaddr not found")
+	}
+	mediaServiceURL, err = validateMediaServiceXAddr(serviceURL, mediaServiceURL)
+	if err != nil {
+		return nil, err
 	}
 
 	profiles, err := c.getProfiles(ctx, mediaServiceURL)
@@ -376,13 +380,21 @@ func (c *Client) soapCall(ctx context.Context, endpoint string, body string) ([]
 	}
 	defer resp.Body.Close()
 
-	payload, err := io.ReadAll(resp.Body)
+	const maxSOAPBodyBytes = 4 << 20 // 4 MiB
+	payload, err := io.ReadAll(io.LimitReader(resp.Body, maxSOAPBodyBytes+1))
 	if err != nil {
 		return nil, err
 	}
+	if int64(len(payload)) > maxSOAPBodyBytes {
+		return nil, fmt.Errorf("onvif response body exceeded limit of %d bytes", maxSOAPBodyBytes)
+	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("onvif unexpected status %s: %s", resp.Status, strings.TrimSpace(string(payload)))
+		snippet := strings.TrimSpace(string(payload))
+		if len(snippet) > 512 {
+			snippet = snippet[:512] + "..."
+		}
+		return nil, fmt.Errorf("onvif unexpected status %s: %s", resp.Status, snippet)
 	}
 
 	return payload, nil
@@ -447,12 +459,34 @@ func (c *Client) currentState() (bool, string, string, string, string, *http.Cli
 	return c.enabled, c.deviceID, c.serviceURL, c.username, c.password, c.http
 }
 
+func validateMediaServiceXAddr(serviceURL, mediaServiceURL string) (string, error) {
+	baseParsed, err := url.Parse(strings.TrimSpace(serviceURL))
+	if err != nil || baseParsed.Hostname() == "" {
+		return "", fmt.Errorf("invalid onvif device service url %q", serviceURL)
+	}
+	mediaParsed, err := url.Parse(strings.TrimSpace(mediaServiceURL))
+	if err != nil {
+		return "", fmt.Errorf("invalid onvif media service xaddr %q: %w", mediaServiceURL, err)
+	}
+	scheme := strings.ToLower(mediaParsed.Scheme)
+	if (scheme != "http" && scheme != "https") || mediaParsed.Hostname() == "" {
+		return "", fmt.Errorf("onvif media service xaddr %q must use http or https with a host", mediaServiceURL)
+	}
+	if !strings.EqualFold(baseParsed.Hostname(), mediaParsed.Hostname()) {
+		return "", fmt.Errorf("onvif media service xaddr host %q does not match device host %q", mediaParsed.Hostname(), baseParsed.Hostname())
+	}
+	return mediaParsed.String(), nil
+}
+
 func newHTTPClient(cfg config.DeviceConfig) *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = dahuatransport.LegacyTLSConfig(cfg.InsecureSkipTLS)
 	return &http.Client{
 		Transport: transport,
 		Timeout:   cfg.RequestTimeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
 	}
 }
 
