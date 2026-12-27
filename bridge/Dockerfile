@@ -2,7 +2,7 @@
 # check=error=true
 
 # --- Stage 1: Build the Go binary ---
-FROM golang:1.27.5-alpine3.24@sha256:b06f2e2c1335c73a9a528db388690cf5190e2d93d1352bfe962ddd2cfc21b968 AS build
+FROM golang:1.27.5-alpine3.25@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
 
 RUN apk add --no-cache git ca-certificates
 
@@ -41,7 +41,7 @@ RUN --network=none \
 
 
 # --- Stage 2: Runtime image ---
-FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
+FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 
 ARG VERSION=dev
 ARG COMMIT=unknown
